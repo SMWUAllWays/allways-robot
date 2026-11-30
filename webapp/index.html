@@ -3,171 +3,111 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f7f7f2" />
-    <meta name="description" content="숙명여자대학교 교내 보행 접근성 정보를 바탕으로 이동 경로를 추천합니다." />
-    <title>All Ways | 모두의 길</title>
+    <meta name="theme-color" content="#101a20" />
+    <meta name="description" content="All Ways 로봇 관제 대시보드" />
+    <title>All Ways | 로봇 관제</title>
     <link rel="stylesheet" href="./styles.css" />
     <script src="./app.js" defer></script>
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="#top" aria-label="All Ways 홈">
-        <span class="brand-mark" aria-hidden="true"><span>F</span></span>
-        <span class="brand-copy"><strong>all ways</strong><small>모두의 길</small></span>
+      <a class="brand" href="./" aria-label="All Ways 관제 홈">
+        <span class="brand-mark">A</span>
+        <span><strong>ALL WAYS</strong><small>ROBOT CONTROL CENTER</small></span>
       </a>
-      <nav class="main-nav" aria-label="주 메뉴">
-        <a class="active" href="#route-panel">길 찾기</a>
-        <a href="#map-panel">접근성 지도</a>
-        <a href="#data-note">서비스 안내</a>
-      </nav>
-      <div class="topbar-right">
-        <span class="campus-chip"><span class="status-dot"></span> 숙명여자대학교</span>
-        <button class="icon-button" id="open-map-settings" aria-label="지도 연결 설정" title="지도 연결 설정">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="m19.4 13.5 1.1.9-1.5 2.6-1.4-.5a7.8 7.8 0 0 1-1.4.8l-.3 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.4-.8l-1.4.5-1.5-2.6 1.1-.9a6.7 6.7 0 0 1 0-1.6l-1.1-.9 1.5-2.6 1.4.5a7.8 7.8 0 0 1 1.4-.8l.3-1.5h3l.3 1.5a7.8 7.8 0 0 1 1.4.8l1.4-.5 1.5 2.6-1.1.9a6.7 6.7 0 0 1 0 1.6Z"/></svg>
-        </button>
+      <div class="top-status">
+        <span class="state-dot" id="system-dot"></span>
+        <span id="system-state">라즈베리파이 연결 대기</span>
+        <span class="divider"></span>
+        <span id="clock">--:--:--</span>
       </div>
     </header>
 
-    <main id="top" class="app-shell">
-      <aside class="sidebar" id="route-panel">
-        <div class="intro-block">
-          <div class="eyebrow"><span class="eyebrow-line"></span> ACCESSIBLE CAMPUS ROUTE</div>
-          <h1>내게 맞는 길,<br /><em>편안하게</em> 찾아요</h1>
-          <p>이동 조건을 알려주시면 교내 구간 데이터를 비교해 알맞은 경로를 추천해요.</p>
+    <main class="shell">
+      <section class="heading-row">
+        <div>
+          <p class="eyebrow">ROBOT TELEMETRY & OPERATIONS</p>
+          <h1>로봇 관제 시스템</h1>
+          <p class="subheading">실시간 주행 화면과 센서 정보를 확인하고 운행을 관리합니다.</p>
         </div>
-
-        <section class="trip-card" aria-labelledby="trip-title">
-          <div class="section-heading"><div><span class="section-kicker">01 / 여정</span><h2 id="trip-title">어디로 이동할까요?</h2></div><span class="mini-icon">↗</span></div>
-          <div class="places">
-            <label class="place-field"><span class="place-marker start-marker"></span><span class="place-label">출발</span>
-              <select id="start-place" aria-label="출발 장소"></select>
-            </label>
-            <div class="place-connector" aria-hidden="true"></div>
-            <label class="place-field"><span class="place-marker end-marker"></span><span class="place-label">도착</span>
-              <select id="end-place" aria-label="도착 장소"></select>
-            </label>
-            <button class="swap-button" id="swap-places" aria-label="출발과 도착 바꾸기" title="출발과 도착 바꾸기">↕</button>
-          </div>
-        </section>
-
-        <section class="profile-card" aria-labelledby="profile-title">
-          <div class="section-heading"><div><span class="section-kicker">02 / 이동 조건</span><h2 id="profile-title">나에게 맞춰 설정해요</h2></div><button class="text-button" id="reset-profile">초기화</button></div>
-          <div class="profile-presets" role="group" aria-label="이동 프로필">
-            <button class="preset active" data-preset="wheelchair"><span class="preset-icon">♿</span><span>휠체어</span></button>
-            <button class="preset" data-preset="walker"><span class="preset-icon">⌁</span><span>보행 보조기</span></button>
-            <button class="preset" data-preset="custom"><span class="preset-icon">＋</span><span>직접 설정</span></button>
-          </div>
-          <div class="condition-row">
-            <label for="width-input"><span>사용 기기 폭</span><small>기기 가장 넓은 부분</small></label>
-            <div class="number-field"><input id="width-input" type="number" min="400" max="1200" step="10" value="650" inputmode="numeric" /><span>mm</span></div>
-          </div>
-          <div class="condition-row">
-            <label for="slope-input"><span>허용 경사도</span><small>이 값보다 가파른 길은 제외</small></label>
-            <div class="number-field"><input id="slope-input" type="number" min="0" max="30" step="0.5" value="8" inputmode="decimal" /><span>%</span></div>
-          </div>
-          <div class="condition-row compact-row">
-            <label for="margin-input"><span>안전 여유 폭</span><small>기기 폭에 더해 확보할 공간</small></label>
-            <div class="number-field"><input id="margin-input" type="number" min="0" max="500" step="10" value="100" inputmode="numeric" /><span>mm</span></div>
-          </div>
-          <label class="toggle-row"><span><strong>계단·단차 구간 피하기</strong><small>접근성 정보가 확인된 구간만 추천</small></span><input id="avoid-stairs" type="checkbox" checked /><i aria-hidden="true"></i></label>
-          <label class="toggle-row"><span><strong>장애물 있는 구간 피하기</strong><small>측정 당시 장애물이 보고된 구간</small></span><input id="avoid-obstacles" type="checkbox" checked /><i aria-hidden="true"></i></label>
-          <button class="find-button" id="find-route"><span>조건에 맞는 경로 찾기</span><span class="button-arrow">→</span></button>
-        </section>
-
-        <div class="privacy-note"><span class="lock-icon">◇</span><span>이동 조건은 이 화면에서 경로를 계산하는 데만 사용돼요.</span></div>
-      </aside>
-
-      <section class="workspace" id="map-panel">
-        <div class="workspace-heading">
-          <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR CAMPUS, YOUR WAY</div><h2>오늘의 추천 경로</h2></div>
-          <div class="map-actions">
-            <button class="map-action" id="show-route-list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>경로 목록</span></button>
-            <button class="map-action" id="open-map-settings-secondary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 8.5 4l7 2.5L21 4v13.5L15.5 20l-7-2.5L3 20V6.5Z"/><path d="M8.5 4v13.5M15.5 6.5V20"/></svg><span id="map-mode-label">지도 설정</span></button>
-          </div>
-        </div>
-
-        <div class="map-card">
-          <div class="map-canvas" id="map-canvas" aria-label="숙명여자대학교 캠퍼스 접근성 구간 지도" role="img">
-            <div class="map-grid" aria-hidden="true"></div>
-            <img class="campus-illustration" src="./assets/sookmyung-campus-map.webp" alt="숙명여자대학교 캠퍼스 조감도. 건물 이름과 위치 참고용 지도입니다." /><svg class="schematic-map" id="schematic-map" viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <defs>
-                <pattern id="parkDots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#a9c5a9" opacity=".55"/></pattern>
-                <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#30413b" flood-opacity=".09"/></filter>
-              </defs>
-              <rect x="0" y="0" width="960" height="640" fill="#f2f3ec"/>
-              <path d="M-40 110 C130 90 170 150 270 126 S490 81 610 114 810 162 1000 116" fill="none" stroke="#d9ddd1" stroke-width="22"/>
-              <path d="M-40 110 C130 90 170 150 270 126 S490 81 610 114 810 162 1000 116" fill="none" stroke="#fafbf7" stroke-width="15"/>
-              <path d="M-20 530 C150 500 210 566 390 535 S690 477 990 528" fill="none" stroke="#d9ddd1" stroke-width="21"/>
-              <path d="M-20 530 C150 500 210 566 390 535 S690 477 990 528" fill="none" stroke="#fafbf7" stroke-width="14"/>
-              <path d="M770 -20 C733 120 820 208 768 320 S752 506 818 680" fill="none" stroke="#d9ddd1" stroke-width="20"/>
-              <path d="M770 -20 C733 120 820 208 768 320 S752 506 818 680" fill="none" stroke="#fafbf7" stroke-width="13"/>
-              <path d="M69 188 Q174 157 268 194 L288 267 Q209 310 96 277Z" fill="url(#parkDots)" stroke="#d8e3d4" stroke-width="2"/>
-              <path d="M590 375 Q690 340 748 393 L738 470 Q653 489 584 443Z" fill="url(#parkDots)" stroke="#d8e3d4" stroke-width="2"/>
-              <g class="building" filter="url(#softShadow)"><path d="M323 171 394 150 423 168 423 225 350 246 323 227Z"/><path d="M323 171 394 150 423 168 350 190Z" class="roof"/><text x="371" y="210">순헌관</text></g>
-              <g class="building" filter="url(#softShadow)"><path d="M484 210 548 190 575 207 575 259 509 279 484 261Z"/><path d="M484 210 548 190 575 207 509 228Z" class="roof"/><text x="532" y="248">명신관</text></g>
-              <g class="building" filter="url(#softShadow)"><path d="M376 345 462 319 495 341 495 403 405 430 376 408Z"/><path d="M376 345 462 319 495 341 405 367Z" class="roof"/><text x="435" y="389">중앙도서관</text></g>
-              <g class="building" filter="url(#softShadow)"><path d="M550 320 612 302 639 319 639 366 575 385 550 368Z"/><path d="M550 320 612 302 639 319 575 339Z" class="roof"/><text x="595" y="358">학생회관</text></g>
-              <path d="M104 392 C192 388 239 333 312 304 S392 285 445 300 524 300 566 264 641 208 727 233" fill="none" stroke="#dfe5d8" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M104 392 C192 388 239 333 312 304 S392 285 445 300 524 300 566 264 641 208 727 233" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-              <g id="schematic-edges"></g><g id="schematic-route"></g><g id="schematic-pins"></g>
-              <text class="map-road-label" x="75" y="585">청파로 47길</text><text class="map-road-label" x="809" y="524" transform="rotate(-80 809 524)">청파로</text>
-              <g class="north-mark" transform="translate(897 64)"><circle r="22"/><path d="M0 12V-10M0-10l-6 8M0-10l6 8"/><text x="0" y="-30">N</text></g>
-            </svg>
-            <div class="map-top-left"><span class="demo-badge"><span></span> 시연용 접근성 데이터</span><span class="map-caption" id="map-caption">숙명여대 캠퍼스 · 공식 배치도</span></div>
-            <button class="recenter-button" id="recenter-map" aria-label="지도 중심으로 이동" title="지도 중심으로 이동">◎</button>
-            <div class="map-attribution" id="map-attribution">공식 캠퍼스 배치도 · 이동 경로 측정 데이터는 시연용입니다.</div>
-          </div>
-          <div class="map-legend">
-            <span class="legend-title">구간 상태</span><span><i class="legend-line safe"></i> 조건에 맞음</span><span><i class="legend-line caution"></i> 주의</span><span><i class="legend-line blocked"></i> 통행 어려움</span>
-            <button class="legend-help" id="data-info">데이터 안내 <span>ⓘ</span></button>
-          </div>
-        </div>
-
-        <section class="journey-panel" aria-labelledby="journey-title">
-          <div class="journey-heading">
-            <div><span class="section-kicker">ON THE WAY</span><h3 id="journey-title">이동 중 안전 안내</h3></div>
-            <span class="connection-pill"><i></i> 로봇 센서 미연결 · 시연 모드</span>
-          </div>
-          <div class="journey-content">
-            <div class="journey-step" aria-live="polite">
-              <span class="step-icon" aria-hidden="true">◎</span>
-              <div><strong id="journey-status">경로를 선택하고 이동 안내를 시작해 보세요</strong><p id="journey-instruction">시작하면 다음 이동 구간과 주의사항을 순서대로 보여드려요.</p></div>
-            </div>
-            <div class="journey-actions">
-              <button class="journey-primary" id="start-journey" type="button">이동 안내 시작</button>
-              <button class="journey-secondary" id="simulate-obstacle" type="button">장애물 상황 보기</button>
-              <button class="journey-help" id="request-help" type="button">도움 요청 흐름</button>
-            </div>
-          </div>
-          <p class="journey-note">현재는 화면 동작 시연입니다. 실제 장애물 알림·자동 재경로·도움 호출은 로봇 센서, 위치, 통신 기능을 연결해야 작동합니다.</p>
-        </section>
-
-        <section class="recommendations" id="recommendations" aria-live="polite">
-          <div class="recommendation-title"><div><span class="section-kicker">ROUTE OPTIONS</span><h3>추천 경로 <span class="result-count" id="result-count">2개</span></h3></div><label class="sort-control" for="sort-select">정렬 <select id="sort-select"><option value="balanced">추천순</option><option value="distance">거리순</option><option value="slope">경사 낮은순</option></select></label></div>
-          <div class="route-options" id="route-options"></div>
-        </section>
-
-        <section class="segment-panel" id="segment-panel">
-          <div class="segment-heading"><div><span class="section-kicker">ROUTE DETAIL</span><h3>이 경로의 구간 정보</h3></div><span class="data-updated"><i></i> 샘플 데이터</span></div>
-          <div class="segment-list" id="segment-list"></div>
-        </section>
-
-        <footer class="page-footer" id="data-note"><span>ALL WAYS <i>·</i> 모두의 이동을 위한 캠퍼스 접근성 지도</span><span>센서 연동 전 시연 데이터 · 실제 이동 전 현장 확인이 필요해요.</span></footer>
+        <div class="server-chip"><span class="pulse"></span><span>GI 연결</span><b id="camera-state">연결 대기</b></div>
       </section>
+
+      <section class="live-strip" aria-label="실시간 카메라 및 센서 상태">
+        <div class="live-preview">
+          <img id="camera-feed" src="/camera/stream.mjpg" alt="GI 실시간 카메라 화면" />
+          <div class="preview-tag"><i></i> LIVE · GI 화면</div>
+          <div class="preview-offline" id="camera-offline">카메라 연결 대기</div>
+        </div>
+        <div class="sensor-strip">
+          <div class="sensor-heading"><div><p class="eyebrow">TCA9548A · CHANNEL 0—3</p><h2>센서 텔레메트리</h2></div><span class="badge" id="sensor-badge">연결 확인 중</span></div>
+          <div class="sensor-cards">
+            <article class="sensor-card"><span class="sensor-symbol">R</span><small>우측 거리</small><strong><span id="right-value">—</span><em>mm</em></strong><span class="sensor-channel">CH 0 · VL53L0X</span></article>
+            <article class="sensor-card"><span class="sensor-symbol">L</span><small>좌측 거리</small><strong><span id="left-value">—</span><em>mm</em></strong><span class="sensor-channel">CH 1 · VL53L0X</span></article>
+            <article class="sensor-card"><span class="sensor-symbol front">F</span><small>전방 거리</small><strong><span id="front-value">—</span><em>mm</em></strong><span class="sensor-channel">CH 2 · VL53L0X</span></article>
+            <article class="sensor-card"><span class="sensor-symbol imu">↗</span><small>진행 방향 경사</small><strong><span id="slope-value">—</span><em>°</em></strong><span class="sensor-channel">CH 3 · MPU6050</span></article>
+          </div>
+          <p class="sensor-footnote" id="sensor-footnote">실측 센서값을 기다리고 있습니다. 센서 연결이 안 되면 오류가 이곳에 표시됩니다.</p>
+        </div>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="관제 기능">
+        <button class="tab active" role="tab" aria-selected="true" data-tab="manual"><span>01</span> 수동 조작</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="training"><span>02</span> AI 학습</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="autonomy"><span>03</span> 자율주행</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="results"><span>04</span> 점검 결과</button>
+      </nav>
+
+      <section class="tab-panel active" id="panel-manual" role="tabpanel">
+        <div class="panel-title"><div><p class="eyebrow">REMOTE DRIVE</p><h2>브라우저 수동 조작</h2><p>조작을 활성화한 뒤 화면을 누르고 움직여 방향과 속도를 제어합니다.</p></div><span class="badge muted" id="manual-state">조작 비활성</span></div>
+        <div class="manual-layout">
+          <div class="drive-view" id="drive-view">
+            <img id="drive-feed" src="/camera/stream.mjpg" alt="마우스로 조작할 GI 주행 화면" draggable="false" />
+            <div class="drive-crosshair" id="drive-crosshair"></div>
+            <div class="drive-hint" id="drive-hint">수동 조작을 활성화해 주세요</div>
+          </div>
+          <div class="control-side">
+            <div class="safety-card"><span class="safety-icon">!</span><div><strong>조작 전 안전 확인</strong><p>로봇을 바닥에 두고 주변을 비운 뒤, 정지 버튼을 바로 누를 수 있게 준비하세요.</p></div></div>
+            <div class="control-buttons"><button class="arm-button" id="arm-button">수동 조작 활성화</button><button class="stop-button" id="stop-button" disabled>■ 즉시 정지</button></div>
+            <div class="control-readout"><div><span>조향 위치</span><b id="steer-readout">중앙</b></div><div><span>조작 방식</span><b>누르는 동안 주행</b></div><div><span>통신 끊김 안전장치</span><b>0.8초 후 정지</b></div></div>
+            <p class="small-note">기존 GI의 마우스 좌표에 연결됩니다. 버튼을 놓거나 연결이 끊기면 모터 정지 명령을 보냅니다. 실기기에서 먼저 저속·무부하 확인이 필요합니다.</p><p class="inline-error" id="manual-error" role="status"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-training" role="tabpanel" hidden>
+        <div class="panel-title"><div><p class="eyebrow">MODEL EVALUATION</p><h2>AI 학습 결과</h2><p>GI에서 수집한 주행 이미지와 모델별 학습 지표를 비교합니다.</p></div><span class="badge amber">학습 실행기 미연결</span></div>
+        <div class="notice"><b>현재 코드 상태</b><span>GI는 주행 이미지와 조향 라벨을 저장합니다. 모델 학습 실행 코드와 성능 지표 생성기는 저장소에 없어 여기서는 학습값을 만들지 않습니다.</span></div>
+        <div class="training-tools">
+          <label class="file-picker">모델 결과 JSON 추가<input id="metrics-file" type="file" accept="application/json,.json" multiple /></label>
+          <label class="model-select-label" for="model-select">비교 모델</label><select id="model-select" disabled><option>결과 JSON을 추가해 주세요</option></select>
+          <span class="small-note">실제 학습 결과 파일을 불러오면 loss·정확도 지표를 표시합니다.</span>
+        </div>
+        <div class="metrics-layout">
+          <article class="metric-card"><div class="metric-head"><div><small>TRAINING METRICS</small><h3>학습 곡선</h3></div><span id="metrics-label">파일 없음</span></div><canvas id="metrics-chart" height="240" aria-label="학습 손실 및 정확도 그래프"></canvas><div class="chart-legend"><span><i class="legend-green"></i>train_loss</span><span><i class="legend-orange"></i>val_loss</span><span><i class="legend-blue"></i>accuracy</span></div><p class="inline-error" id="metrics-error" role="status"></p></article>
+          <article class="metric-card dataset-card"><small>DATASET</small><h3>학습 데이터 정보</h3><div class="dataset-stat"><b id="epoch-count">—</b><span>학습 epoch</span></div><div class="dataset-stat"><b id="best-loss">—</b><span>최저 검증 loss</span></div><div class="dataset-stat"><b id="best-accuracy">—</b><span>최고 accuracy</span></div><p class="small-note">지원 형식: <code>{"epochs":[{"epoch":1,"train_loss":0.4,"val_loss":0.5,"accuracy":0.8}]}</code></p></article>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-autonomy" role="tabpanel" hidden>
+        <div class="panel-title"><div><p class="eyebrow">AUTONOMOUS DRIVE</p><h2>자율주행 운행</h2><p>센서 안전 판정과 카메라 기반 주행 모델을 연결할 영역입니다.</p></div><span class="badge amber">운행 제어 연동 대기</span></div>
+        <div class="autonomy-grid">
+          <article class="readiness-card"><p class="eyebrow">READINESS CHECK</p><h3>실행 준비 상태</h3><div class="readiness-row"><i class="ready" id="ready-sensors"></i><span><b>TCA9548A 센서</b><small id="ready-sensors-text">연결 상태 확인 중</small></span></div><div class="readiness-row"><i></i><span><b>AI 추론 모델</b><small>모델 로더와 카메라 추론 루프 없음</small></span></div><div class="readiness-row"><i></i><span><b>실제 모터 제어기</b><small>motor.py는 명령 계산기 · GI의 GPIO 제어는 별도</small></span></div><div class="readiness-row"><i></i><span><b>안전 정지 통합</b><small>센서 정지 판단과 자율주행 출력 연결 전</small></span></div><button class="disabled-action" disabled>자율주행 시작 · 연동 후 활성화</button></article>
+          <article class="safety-card-large"><div><p class="eyebrow">LIVE SAFETY ASSESSMENT</p><h3>현재 측정값 안전 판정</h3><p>기존 로봇 모듈의 기본 기준으로 표시합니다.</p></div><div class="assessment-list"><div><span>전방 장애물</span><b id="front-assessment">확인 대기</b><small>정지 기준 300 mm</small></div><div><span>좌우 통로 폭</span><b id="width-assessment">확인 대기</b><small id="width-detail">기준 거리 100 mm + 좌우 측정</small></div><div><span>경사도</span><b id="slope-assessment">확인 대기</b><small>허용 경사율 기본 8%</small></div></div><p class="small-note">판정 기준은 현재 코드의 기본값입니다. 휠체어 규격·센서 설치 방향에 맞춘 현장 보정 전에는 이동 허가로 사용하지 마세요.</p></article>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="panel-results" role="tabpanel" hidden>
+        <div class="panel-title"><div><p class="eyebrow">RUN MONITORING & REPORT</p><h2>주행 모니터링 결과</h2><p>점검 기록 시작부터 종료까지 실제 거리·경사 센서값을 순서대로 저장합니다.</p></div><div class="session-actions"><span class="badge muted" id="inspection-state">기록 대기</span><button class="primary-button" id="inspection-start">점검 기록 시작</button><button class="secondary-button" id="inspection-stop" disabled>종료</button></div></div>
+        <div class="route-disclaimer"><b>측정 순서 경로도</b><span>지도 위치 연동 전 단계입니다. 아래 색깔 선은 위치 좌표가 아닌 센서 측정 순서를 나타냅니다. 녹색은 기본 기준 충족, 주황색은 주의, 빨간색은 기준 미달, 회색은 확인 불가입니다.</span></div>
+        <div class="overall-result" id="overall-result"><b id="overall-title">측정 대기</b><span id="overall-detail">실제 센서 샘플을 기록하면 이동 판정 요약을 표시합니다.</span></div>
+        <div class="checkpoint-tools"><label for="checkpoint-name">현재 위치 메모</label><input id="checkpoint-name" maxlength="80" placeholder="예: 학생회관 앞" /><button class="secondary-button" id="checkpoint-mark" disabled>지점 메모 기록</button><span>현재는 측정 순서에 수동 메모를 남깁니다.</span></div>
+        <div class="route-map-card"><div class="route-labels"><span>START</span><span id="route-count">0개 측정 지점</span><span>END</span></div><svg id="route-map" viewBox="0 0 1000 230" role="img" aria-label="주행 측정 순서 경로도"><text x="500" y="115" text-anchor="middle" class="map-empty">기록을 시작하면 측정 경로가 표시됩니다</text></svg><div class="route-legend"><span><i class="pass"></i>통과 가능</span><span><i class="caution"></i>주의</span><span><i class="blocked"></i>기준 미달</span><span><i class="unknown"></i>센서 확인 필요</span></div></div>
+        <div class="result-summary"><article><small>판정 통과</small><b id="pass-count">0</b></article><article><small>주의 지점</small><b id="caution-count">0</b></article><article><small>기준 미달</small><b id="blocked-count">0</b></article><article><small>센서 확인 필요</small><b id="unknown-count">0</b></article><article><small>측정 샘플</small><b id="sample-count">0</b></article></div>
+        <div class="result-table-wrap"><div class="table-title"><h3>구간별 센서 기록</h3><button class="secondary-button" id="download-report">CSV 결과 저장</button></div><div class="table-scroll"><table><thead><tr><th>순서/시각</th><th>판정</th><th>전방 장애물</th><th>좌측</th><th>우측</th><th>계산 통로 폭</th><th>경사</th></tr></thead><tbody id="result-rows"><tr><td colspan="7" class="empty-row">아직 점검 기록이 없습니다.</td></tr></tbody></table></div></div>
+      </section>
+
+      <footer class="footer"><span>ALL WAYS · ROBOT OPERATIONS</span><span>실시간 값은 GI와 TCA9548A 센서 연결 상태에 따라 표시됩니다.</span></footer>
     </main>
-
-    <dialog class="settings-dialog" id="map-settings-dialog" aria-labelledby="settings-title">
-      <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="닫기">×</button></form>
-      <div class="dialog-icon">◎</div><span class="section-kicker">MAP CONNECTION</span><h2 id="settings-title">Google 지도 연결</h2>
-      <p>Google Maps JavaScript API 키를 입력하면 숙명여대 주변 실제 지도를 표시하고, 접근성 구간을 그 위에 겹쳐 보여줘요.</p>
-      <label class="api-key-label" for="api-key-input">브라우저 API 키</label><input id="api-key-input" class="api-key-input" type="password" placeholder="AIza…" autocomplete="off" />
-      <p class="key-notice">키는 이 브라우저에만 저장됩니다. Google Cloud에서 Maps JavaScript API와 Geocoding API만 허용하고 웹사이트(HTTP referrer) 제한을 설정하세요. 키를 GitHub에 올리지 마세요.</p>
-      <div class="dialog-actions"><button class="secondary-button" id="clear-map-key" type="button">키 삭제</button><button class="primary-button" id="save-map-key" type="button">지도 연결하기</button></div>
-      <a class="docs-link" href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" rel="noreferrer">API 키 발급 방법 보기 ↗</a>
-    </dialog>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>
 </html>
-
-
