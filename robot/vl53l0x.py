@@ -28,12 +28,15 @@ def initialise_pair(i2c, pins, make_sensor, sleep=time.sleep):
         for pin in pins:
             pin.value = False
         raise
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=0, help="number of reads; 0 runs until Ctrl+C")
     parser.add_argument("--interval", type=float, default=0.2)
+    parser.add_argument(
+        "--imu",
+        action="store_true",
+        help="also read a connected MPU6050 and report its tilt estimate",
+    )
     parser.add_argument(
         "--confirm-xshut-safe",
         action="store_true",
@@ -54,8 +57,7 @@ def main():
     from digitalio import DigitalInOut
     import adafruit_vl53l0x
 
-    # Existing robot wiring has the right sensor on GPIO17; add the left
-    # sensor's XSHUT to GPIO27. Addresses then match these side labels.
+    # Existing left/right XSHUT wiring: GPIO27 and GPIO17.
     right_pin = DigitalInOut(board.D17)
     left_pin = DigitalInOut(board.D27)
     pins = [left_pin, right_pin]
@@ -67,9 +69,32 @@ def main():
         try:
             left, right = initialise_pair(i2c, pins, adafruit_vl53l0x.VL53L0X)
             print("주소 설정 완료: 왼쪽=0x30(GPIO27), 오른쪽=0x31(GPIO17)", flush=True)
+            imu = None
+            if args.imu:
+                try:
+                    import adafruit_mpu6050
+
+                    imu = adafruit_mpu6050.MPU6050(i2c)
+                    print("MPU6050 연결 완료 (가속도 기반 경사 추정)", flush=True)
+                except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                    print(f"MPU6050을 읽을 수 없습니다: {exc}", flush=True)
             index = 0
             while args.count == 0 or index < args.count:
-                print(f"left={left.range} mm  right={right.range} mm", flush=True)
+                readings = (
+                    f"left={left.range} mm  right={right.range} mm"
+                )
+                if imu is not None:
+                    from robot.imu import evaluate_slope
+
+                    ax, ay, az = (value / 9.80665 for value in imu.acceleration)
+                    slope = evaluate_slope(ax, ay, az)
+                    readings += (
+                        f"  tilt={slope.angle_deg:.1f} deg"
+                        if slope.angle_deg is not None
+                        else "  tilt=unknown"
+                    )
+                    readings += f" ({slope.status.value})"
+                print(readings, flush=True)
                 index += 1
                 if args.count == 0 or index < args.count:
                     time.sleep(args.interval)
