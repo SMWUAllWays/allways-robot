@@ -97,7 +97,7 @@
     node.className = `assessment-${key || "unknown"}`;
   }
 
-  function updateSensors(sensorState) {
+  function updateSensors(sensorState, demo = false) {
     const badge = $("#sensor-badge");
     if (!sensorState?.connected || !sensorState.reading) {
       badge.textContent = "센서 연결 오류";
@@ -110,15 +110,15 @@
       return;
     }
     const r = sensorState.reading;
-    badge.textContent = "실측 연결됨";
-    badge.className = "badge green";
+    badge.textContent = demo ? "예시값 · 시연" : "실측 연결됨";
+    badge.className = `badge ${demo ? "amber" : "green"}`;
     $("#right-value").textContent = formatNumber(r.right_mm);
     $("#left-value").textContent = formatNumber(r.left_mm);
     $("#front-value").textContent = formatNumber(r.front_mm);
     $("#slope-value").textContent = formatNumber(r.slope_deg, 1);
-    $("#sensor-footnote").textContent = `측정 ${formatTime(r.measured_at)} · 센서 오류 없이 연결 중`;
-    $("#ready-sensors").className = "ready";
-    $("#ready-sensors-text").textContent = "실측 센서값 수신 중";
+    $("#sensor-footnote").textContent = demo ? "시연용 가상 데이터 · 실제 센서값이 아닙니다" : `측정 ${formatTime(r.measured_at)} · 센서 오류 없이 연결 중`;
+    $("#ready-sensors").className = demo ? "demo" : "ready";
+    $("#ready-sensors-text").textContent = demo ? "오프라인 예시 데이터" : "실측 센서값 수신 중";
     $("#width-detail").textContent = `계산 폭 ${formatNumber(r.width_mm)} mm · 통행 기준 900 mm + 여유 50 mm`;
     setAssessment($("#front-assessment"), r.front_mm == null ? "unknown" : r.front_mm <= 300 ? "blocked" : "passable");
     const widthKey = r.width_mm == null ? "unknown" : r.width_mm < 900 ? "blocked" : r.width_mm < 950 ? "caution" : "passable";
@@ -282,6 +282,42 @@
     $("#metrics-error").textContent = "";
   }
 
+  function initializeOfflinePreview() {
+    const now = Date.now() / 1000;
+    const demoRecords = [
+      { measured_at: now - 24, checkpoint: "출발", right_mm: 520, left_mm: 500, front_mm: 760, width_mm: 1120, slope_deg: 2.1, slope_percent: 3.7, slope_status: "통행 가능", passability: "passable" },
+      { measured_at: now - 18, checkpoint: "본관 앞", right_mm: 470, left_mm: 450, front_mm: 620, width_mm: 1020, slope_deg: 3.2, slope_percent: 5.6, slope_status: "통행 가능", passability: "passable" },
+      { measured_at: now - 12, checkpoint: "도서관 방향", right_mm: 430, left_mm: 390, front_mm: 520, width_mm: 920, slope_deg: 3.6, slope_percent: 6.3, slope_status: "통행 가능", passability: "caution" },
+      { measured_at: now - 7, checkpoint: "경사로 구간", right_mm: 390, left_mm: 400, front_mm: 230, width_mm: 890, slope_deg: 5.8, slope_percent: 10.1, slope_status: "경사 심함", passability: "blocked" },
+      { measured_at: now - 2, checkpoint: "도착", right_mm: 510, left_mm: null, front_mm: 700, width_mm: null, slope_deg: 1.4, slope_percent: 2.4, slope_status: "통행 가능", passability: "unknown" },
+    ];
+    const previewReading = { ...demoRecords[1], measured_at: now };
+    $("#demo-banner").hidden = false;
+    $("#system-dot").classList.remove("on");
+    $("#system-state").textContent = "오프라인 미리보기";
+    $("#camera-state").textContent = "카메라 미연결";
+    $("#camera-feed").removeAttribute("src");
+    $("#drive-feed").removeAttribute("src");
+    $("#camera-offline").textContent = "라즈베리파이 없이 화면 미리보기";
+    $("#camera-offline").hidden = false;
+    $("#drive-view").classList.add("demo-mode");
+    $("#drive-hint").textContent = "오프라인 미리보기 · 실제 조작 불가";
+    $("#arm-button").disabled = true;
+    $("#arm-button").textContent = "실제 연결 후 조작 가능";
+    $("#stop-button").disabled = true;
+    $("#manual-state").textContent = "미리보기 전용";
+    $("#manual-state").className = "badge amber";
+    $("#inspection-state").textContent = "시연용 샘플";
+    $("#inspection-state").className = "badge amber";
+    $("#inspection-start").disabled = true;
+    $("#inspection-stop").disabled = true;
+    $("#checkpoint-name").disabled = true;
+    $("#checkpoint-mark").disabled = true;
+    $("#download-report").disabled = true;
+    updateSensors({ connected: true, reading: previewReading }, true);
+    updateRoute(demoRecords);
+  }
+
   tabs.forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
   $("#arm-button").addEventListener("click", async () => {
     if (armed) return stopAndDisarm();
@@ -352,6 +388,12 @@
   function updateClock() { $("#clock").textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false }); }
   updateClock();
   setInterval(updateClock, 1000);
-  refresh();
-  setInterval(refresh, 1000);
+  if (new URLSearchParams(window.location.search).get("demo") === "1") {
+    initializeOfflinePreview();
+  } else {
+    $("#camera-feed").src = $("#camera-feed").dataset.liveSrc;
+    $("#drive-feed").src = $("#drive-feed").dataset.liveSrc;
+    refresh();
+    setInterval(refresh, 1000);
+  }
 })();
