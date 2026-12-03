@@ -1,2 +1,4 @@
 adafruit-blinka
 adafruit-circuitpython-vl53l0x
+adafruit-circuitpython-mpu6050
+adafruit-circuitpython-tca9548a
