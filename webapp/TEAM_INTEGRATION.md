@@ -20,7 +20,7 @@
 1. Pi에서 GI 웹 서버를 켜고 수동 조작 탭에서 `수동 조작 활성화`를 누릅니다.
 2. 트랙·회차 이름을 입력하고 `수집 시작`을 누릅니다.
 3. 저속으로 코스를 수동 주행합니다. 포인터를 놓아도 주행 명령이 유지되므로, 정지는 화면의 `즉시 정지`를 누릅니다. 수집도 `수집 종료`를 누릅니다.
-4. 생성된 ZIP을 학습 담당자에게 전달합니다. 원본은 Pi의 `data/training_sessions/<session_id>/`에 저장됩니다.
+4. 생성된 ZIP을 학습 담당자에게 전달합니다. Pi 내부 원본은 `/home/pi/allways-robot-dashboard/data/training_sessions/<session_id>/`에 저장됩니다.
 5. 학습 담당자는 트랙/회차가 섞이지 않게 `track_id` 또는 `session_id` 단위로 train/validation/test를 분리하고 모델 후보를 학습·평가합니다.
 6. 결과 JSON을 웹앱 `AI 모델 학습 결과` 탭에서 열어 곡선과 시험 지표를 비교합니다. 이 단계는 시각화이며 모델을 로봇에 배포하지 않습니다.
 
@@ -28,7 +28,18 @@ ZIP에는 `frame_*.jpg`, `dl_compatible/P####__+/-각도.png`, `labels.csv`, `ma
 
 라즈베리파이에서 확인한 `/home/pi/aicar/dl.py`와 `/home/pi/Documents/aicarSC/dl.py`는 동일한 파일입니다. 이 스크립트는 카메라를 열지 않고 저장된 이미지 파일을 학습·평가합니다. 이미지 목록은 `./<imageDir>/*__?[0-9][0-9].png` 패턴으로 찾습니다. 웹앱이 만드는 `P####__+/-NN.png` 형식은 이 패턴에 맞고, 이미지도 GI에서 사용하는 200×66 전처리 이미지를 저장합니다.
 
-웹앱 수집 ZIP은 `dl_compatible/` 아래에 학습용 PNG를 넣고, 세션 루트에 원본 JPG·`labels.csv`·`manifest.json`을 둡니다. 기존 `dl.py`로 학습할 때는 ZIP을 Pi의 `~/aicar/<학습폴더>/`에 풀어 PNG를 그 폴더 바로 아래에 둔 뒤, `cd ~/aicar`에서 `python3 dl.py <학습폴더>`로 실행합니다. 예를 들어 폴더 이름을 `webtrack01`로 정하면 `~/aicar/webtrack01/P0001__+12.png` 형태입니다. 원본 JPG와 CSV는 기존 로더가 직접 읽지는 않지만, 전체 프레임과 센서·주행 라벨을 보관하는 보조 자료입니다. 현재 웹앱은 세션 데이터를 `allways-robot-dashboard/data/training_sessions/<session_id>/`에도 저장하고 ZIP으로 내려받게 하며, 이 데이터를 `~/aicar/`로 자동 복사하지는 않습니다.
+웹앱 수집 데이터의 실제 폴더 구조는 아래와 같습니다.
+
+```text
+/home/pi/allways-robot-dashboard/data/training_sessions/<session_id>/
+├── frame_000001.jpg        # 원본 카메라 프레임
+├── dl_compatible/
+│   └── P0001__+12.png      # dl.py 입력용 200×66 이미지
+├── labels.csv              # 조향·모터·센서 라벨
+└── manifest.json           # 세션 정보
+```
+
+ZIP에도 같은 구조로 들어갑니다. 기존 `dl.py`로 학습할 때는 ZIP의 `dl_compatible/*.png`를 Pi의 `~/aicar/<학습폴더>/` 바로 아래에 복사한 뒤, `cd ~/aicar`에서 `python3 dl.py <학습폴더>`로 실행합니다. 예를 들어 폴더 이름을 `webtrack01`로 정하면 `~/aicar/webtrack01/P0001__+12.png` 형태입니다. 원본 JPG와 CSV는 기존 로더가 직접 읽지는 않지만, 전체 프레임과 센서·주행 라벨을 보관하는 보조 자료입니다. 웹앱은 데이터를 `~/aicar/`로 자동 복사하지 않습니다.
 
 `ar.py`는 `~/aicar/<학습폴더>/` 안에서 `_<학습폴더>_*.pt` 모델을 찾고, 있으면 `_<학습폴더>_track.pickle`로 주행 화면 영역을 설정합니다. 이 pickle은 웹앱 ZIP에 포함되지 않습니다. 기존 GI에서 같은 학습 폴더를 지정해 저장한 트랙 설정을 함께 사용하면 됩니다. pickle이 없으면 `ar.py`는 이를 알리고 기본 화면 영역으로 계속 실행합니다. 웹앱과 `dl.py`는 데이터 수집·오프라인 학습 단계이고, 실시간 추론·모터 제어는 `ar.py` 실행 단계입니다. ZIP의 공개 Furi `train_compare.py`는 Udacity `driving_log.csv`/`IMG` 형식이므로 별도 변환이 필요합니다.
 
