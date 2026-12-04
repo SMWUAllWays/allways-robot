@@ -20,20 +20,21 @@ git fetch origin feat/robot-ops-dashboard-pr
 git switch --track origin/feat/robot-ops-dashboard-pr
 ```
 
-그 다음 저장소 루트에서 실행합니다.
+저장소 루트에서 카메라·GPIO용 시스템 패키지를 설치하고 Python 가상환경을 준비합니다. `HEADLESS=1`은 SSH/웹 관제처럼 Pi 모니터 없이 실행할 때 필요합니다.
 
 ```bash
+sudo apt update
+sudo apt install -y python3-venv python3-numpy python3-opencv python3-picamera2 python3-gpiozero python3-rpi.gpio python3-lgpio
 python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements-pi.txt
-python3 robot/gi.py
+.venv/bin/python -m pip install -r requirements-pi.txt
+sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
 ```
 
-`gi.py`에 필요한 Picamera2, OpenCV, GPIO, NeoPixel 패키지는 라즈베리파이 이미지와 기존 GI 실행 환경에 맞게 준비되어 있어야 합니다. GI에서 읽는 `./_IMAGE/gimL.png`, `./_IMAGE/gimR.png` 파일도 실행 디렉터리 기준으로 있어야 합니다.
+이 실행 모드에서는 OpenCV 모니터 창 없이 카메라 프레임을 웹으로 보내고 브라우저 수동 조작을 받습니다. 터미널에서 `Ctrl+C`를 누르면 모터를 정지하고 카메라·GPIO 자원을 정리합니다. `NEOPIXEL.py`와 `_IMAGE/gimL.png`, `_IMAGE/gimR.png`는 기존 GI 장식 요소라 저장소에 없어도 웹 관제는 실행되며, 없으면 단순 패널과 조명 미동작 상태로 실행됩니다. 카메라·GPIO·모터 구동 라이브러리 오류는 숨기지 않고 실행 실패로 표시합니다.
 
 ## 실제 센서 연결 및 웹 화면 확인
 
-현재 배선은 TCA9548A의 CH0 우측 VL53L0X, CH1 좌측 VL53L0X, CH2 전방 VL53L0X, CH3 MPU6050입니다. Pi의 I2C 설정, 전원·공통 GND, 채널별 SDA/SCL 배선과 센서 전원 사양을 먼저 확인하세요. 상세 핀 배치와 주소 점검 절차는 [TCA9548A 채널 연결 안내](../docs/tca9548a.md)에 있습니다. **Pi 하드웨어에서 이 PR의 센서·카메라·구동부 연동은 아직 검증하지 않았습니다.**
+현재 배선 기준은 TCA9548A CH0 우측 VL53L0X, CH1 좌측 VL53L0X, CH2 전방 VL53L0X, CH3 MPU6050입니다. Pi의 I2C 설정, 전원·공통 GND, 채널별 SDA/SCL 배선과 센서 전원 사양을 먼저 확인하세요. 상세 핀 배치와 주소 점검 절차는 [TCA9548A 채널 연결 안내](../docs/tca9548a.md)에 있습니다. **이 PR의 센서·카메라·구동부 연동은 Pi 실기기에서 아직 검증하지 않았습니다.**
 
 Pi에서 I2C를 활성화한 후 저장소 루트에서 센서 채널을 확인하고, 실제 측정값을 읽습니다.
 
@@ -42,7 +43,7 @@ python -m robot.tca9548a_scan
 python -m robot.tca9548a_sensors --count 10
 ```
 
-센서 점검 명령이 끝난 뒤 `python3 robot/gi.py`를 실행합니다. 브라우저를 Pi와 같은 Wi-Fi/핫스팟에 연결하고 `http://<라즈베리파이-IP>:8080/`을 엽니다. Pi IP는 `hostname -I`로 확인합니다. 화면의 `/api/status`와 카메라 표시가 연결 상태로 바뀌는지 확인하세요. PC의 `python -m http.server`는 정적 UI 미리보기만 제공하므로 실제 센서, 카메라, 조작 API에 연결되지 않습니다.
+센서 점검 명령이 끝난 뒤 위의 `HEADLESS=1` 명령으로 관제 서버를 실행합니다. 브라우저를 Pi와 같은 Wi-Fi/핫스팟에 연결하고 `http://<라즈베리파이-IP>:8080/`을 엽니다. Pi IP는 `hostname -I`로 확인합니다. 화면의 `/api/status`와 카메라 표시가 연결 상태로 바뀌는지 확인하세요. PC의 `python -m http.server`는 정적 UI 미리보기만 제공하므로 실제 센서, 카메라, 조작 API에 연결되지 않습니다.
 
 처음에는 바퀴를 바닥에서 띄우거나 구동부 전원을 분리한 채 센서와 화면부터 확인하세요. 수동 조작 시험 시에는 로봇 옆에서 전원을 즉시 차단할 준비를 하고 빈 공간에서 저속으로 진행하세요. 세 VL53L0X의 채널 순서·방향과 MPU6050 장착 축이 화면의 우/좌/전방·경사 표시와 맞는지 실제 물체를 옮기며 확인해야 합니다.
 

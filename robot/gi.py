@@ -214,12 +214,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np          # 이미지 배열 생성(OpenCV 에서 사용) 라이브러리
 import cv2 as cv            # 영상처리(OpenCV) 라이브러리
 import pickle               # python 객체 저장/읽기 라이브러리
+HEADLESS = os.environ.get("HEADLESS", "0").strip().lower() in {"1", "true", "yes", "on"}
 try:
     from robot.camera_web import get_remote_control_state, publish_frame, record_training_sample, start_camera_web_server
 except ModuleNotFoundError:
     from camera_web import get_remote_control_state, publish_frame, record_training_sample, start_camera_web_server
 import RPi.GPIO as GPIO     # Raspberry Pi 헤터핀 제어 라이브러리
-import NEOPIXEL as nx       # NeoPixel 제어 라이브러리
+try:
+    import NEOPIXEL as nx   # 선택형 NeoPixel 제어 라이브러리
+except ModuleNotFoundError:
+    class _NoNeoPixel:
+        @staticmethod
+        def lamp(*_color):
+            return None
+
+    nx = _NoNeoPixel()
 # Constant ----------------------------------------------------------------------------------
 RED     =   0,  0,255       # Red
 GREEN   =   0,255,  0       # Green
@@ -287,17 +296,60 @@ MOTOR_R = Servo(13, initial_value=0)
 GPIO.setup(LIGHT_SENSOR, GPIO.IN, pull_up_down=GPIO.PUD_UP) # CdS 빛감지 센서 핀 방향(입력), 형태(풀업)설정
 #--------------------------------------------------------------------------------------------
 viewWin = np.zeros((480,800,3),np.uint8)  # 표시되는 윈도우 가로, 세로, 컬러층, 8비트
-msgBoxL = cv.imread('./_IMAGE/gimL.png',cv.IMREAD_COLOR)
-msgBoxR = cv.imread('./_IMAGE/gimR.png',cv.IMREAD_COLOR)
+def _load_side_panel(filename):
+    """Load optional GI decoration, or draw a plain panel for clean checkouts."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_IMAGE", filename)
+    panel = cv.imread(path, cv.IMREAD_COLOR)
+    if panel is None:
+        panel = np.full((480, 80, 3), 32, dtype=np.uint8)
+        cv.putText(panel, "ALL", (16, 235), cv.FONT_HERSHEY_SIMPLEX, 0.55, WHITE, 1)
+        cv.putText(panel, "WAYS", (10, 257), cv.FONT_HERSHEY_SIMPLEX, 0.45, WHITE, 1)
+    return cv.resize(panel, (80, 480))
+
+msgBoxL = _load_side_panel('gimL.png')
+msgBoxR = _load_side_panel('gimR.png')
 #--------------------------------------------------------------------------------------------
-cv.namedWindow('Out',cv.WND_PROP_FULLSCREEN)
-cv.setWindowProperty('Out', cv.WND_PROP_FULLSCREEN, cv.WINDOW_FULLSCREEN)
+if not HEADLESS:
+    cv.namedWindow('Out',cv.WND_PROP_FULLSCREEN)
+    cv.setWindowProperty('Out', cv.WND_PROP_FULLSCREEN, cv.WINDOW_FULLSCREEN)
 # Motor Run Function ------------------------------------------------------------------------
 def motorRun(leftMotor, rightMotor):
     leftMotor = max(-100, min(100, leftMotor))
     rightMotor = max(-100, min(100, rightMotor))
     MOTOR_L.value = -(leftMotor / 100)
     MOTOR_R.value = (rightMotor / 100) * 0.63
+
+def shutdown_gi():
+    """Stop outputs and release hardware even when the headless server is interrupted."""
+    try:
+        nx.lamp(0, 0, 0)
+    except Exception:
+        pass
+    try:
+        motorRun(0, 0)
+    except Exception:
+        pass
+    for motor_name in ("MOTOR_L", "MOTOR_R"):
+        motor = globals().get(motor_name)
+        if motor is not None:
+            try:
+                motor.close()
+            except Exception:
+                pass
+    try:
+        GPIO.cleanup()
+    except Exception:
+        pass
+    for camera_action in ("stop", "close"):
+        try:
+            getattr(cam, camera_action)()
+        except Exception:
+            pass
+    if not HEADLESS:
+        try:
+            cv.destroyAllWindows()
+        except Exception:
+            pass
 # Mouse Callback Function -------------------------------------------------------------------
 def controlMain(event,x,y,flags,param):
     '''
@@ -481,9 +533,10 @@ def main():
         #------------------------------------------------------------------------------------
         record_training_sample(frame, g, mL, mR, mouseX, mouseY)
         publish_frame(viewWin)
-        cv.imshow('Out', viewWin)           # 이미지를 LCD에 표시합니다.
+        if not HEADLESS:
+            cv.imshow('Out', viewWin)       # 로컬 LCD에 표시합니다.
         #------------------------------------------------------------------------------------
-        keyBoard = cv.waitKey(1) & 0xFF     #print(hex(keyBoard)) # 키보드의 키 값 확인
+        keyBoard = (cv.waitKey(1) & 0xFF) if not HEADLESS else 0
         if keyBoard == 0x1B or keyBoard == 0x09 or keyBoard == ord('x') or keyBoard == ord('X'):
             break                           # ESC / TAB / 'x' 프로그램 종료
         # 카메라 입력 영역 조정 -----------------------------------------------------------------
@@ -543,14 +596,7 @@ def main():
             preKey = ord(' '); mL = 0; mR = 0
             motorRun(mL, mR)
     #----------------------------------------------------------------------------------------
-    nx.lamp(0,0,0)                          # 전조등 Off
-    motorRun(0, 0)
-    MOTOR_L.close()
-    MOTOR_R.close()
-    GPIO.cleanup()                          # GPIO 초기화
-    cam.stop()
-    cam.close()                           # 카메라 자원을 반납
-    cv.destroyAllWindows()                  # 열려 있는 모든 윈도우를 닫기
+    shutdown_gi()
 
 #============================================================================================
 if __name__ == '__main__':
@@ -608,17 +654,17 @@ if __name__ == '__main__':
                 print('차선 검출 영역 데이터를 읽었습니다:', pathParmeter)
 
     # Mouse Event ---------------------------------------------------------------------------
-    cv.namedWindow('Out')                              # 윈도우 창을 생성합니다.
-    cv.setMouseCallback('Out', controlMain, viewWin)   # 마우스 제어 설정
+    if not HEADLESS:
+        cv.namedWindow('Out')                          # 윈도우 창을 생성합니다.
+        cv.setMouseCallback('Out', controlMain, viewWin) # 로컬 마우스 제어 설정
+    else:
+        print('HEADLESS 모드: GI 화면과 조작은 웹앱에서 사용합니다.', flush=True)
     #----------------------------------------------------------------------------------------
     web_server = start_camera_web_server()
     try:
         main()                                         # 이미지 수집 프로그램 실행
     except BaseException:
-        try:
-            motorRun(0, 0)
-        except Exception:
-            pass
+        shutdown_gi()
         web_server.shutdown()
         web_server.server_close()
         raise

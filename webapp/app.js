@@ -385,6 +385,8 @@
     $("#camera-state").textContent = "카메라 미연결";
     $("#camera-feed").removeAttribute("src");
     $("#drive-feed").removeAttribute("src");
+    $("#camera-feed").hidden = true;
+    $("#drive-feed").hidden = true;
     $("#camera-offline").textContent = "라즈베리파이 없이 화면 미리보기";
     $("#camera-offline").hidden = false;
     $("#drive-view").classList.add("demo-mode");
@@ -404,6 +406,10 @@
     $("#dataset-start").disabled = true;
     $("#dataset-stop").disabled = true;
     $("#dataset-state").textContent = "오프라인 미리보기에서는 데이터가 저장되지 않습니다.";
+    $("#training-state").textContent = "저장 결과 대기";
+    $("#model-select").innerHTML = "<option value=\"\">Pi 서버 연결 또는 결과 JSON 불러오기</option>";
+    $("#model-select").disabled = true;
+    $("#metrics-source").textContent = "오프라인 미리보기에는 모델 결과 API가 연결되지 않습니다. 실제 Pi 서버에 접속하거나 결과 JSON 파일을 불러오세요.";
     updateSensors({ connected: true, reading: previewReading }, true);
     updateRoute(demoRecords);
   }
