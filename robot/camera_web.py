@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -17,6 +19,7 @@ import cv2
 _FRAME_LOCK = threading.Lock()
 _LATEST_JPEG = None
 _WEB_ROOT = Path(__file__).resolve().parents[1] / "webapp"
+_MODEL_ARCHIVE = next(_WEB_ROOT.parent.glob("*.zip"), None)
 _BOUNDARY = b"allwaysframe"
 _CONTROL_LOCK = threading.Lock()
 _CONTROL = {
@@ -178,6 +181,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 self._json(200, {"records": list(_INSPECTION["records"])})
         elif path == "/api/inspection.csv":
             self._inspection_csv()
+        elif path == "/api/training/results":
+            self._training_results()
         else:
             self._serve_file(path)
 
@@ -269,6 +274,74 @@ class _CameraHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _training_results(self):
+        """Return completed A–E experiment runs bundled with this repository."""
+        if _MODEL_ARCHIVE is None or not _MODEL_ARCHIVE.is_file():
+            self._json(404, {"error": "저장된 모델 실험 결과 파일이 없습니다."})
+            return
+        grouped = {}
+        try:
+            with zipfile.ZipFile(_MODEL_ARCHIVE) as archive:
+                result_files = [
+                    item for item in archive.infolist()
+                    if "/results/run_" in item.filename
+                    and item.filename.endswith(".json")
+                    and item.file_size <= 2_000_000
+                ]
+                if len(result_files) > 100:
+                    raise ValueError("모델 실험 결과 파일 수가 올바르지 않습니다.")
+                for item in result_files:
+                    payload = json.loads(archive.read(item).decode("utf-8"))
+                    config = payload.get("cfg") or {}
+                    key = str(config.get("key", ""))
+                    if key not in {"A", "B", "C", "D", "E"}:
+                        continue
+                    history = payload.get("hist")
+                    test = payload.get("test")
+                    if not isinstance(history, list) or not isinstance(test, dict):
+                        continue
+                    grouped.setdefault(key, {
+                        "key": key,
+                        "name": str(config.get("name") or f"모델 {key}"),
+                        "runs": [],
+                    })["runs"].append({"history": history, "test": test})
+        except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            self._json(500, {"error": f"저장된 실험 결과를 읽지 못했습니다: {exc}"})
+            return
+
+        models = []
+        metric_keys = ("mae", "rmse", "mae_curve", "mae_straight", "jitter")
+        for key in sorted(grouped):
+            model = grouped[key]
+            runs = model["runs"]
+            metrics = {}
+            for metric in metric_keys:
+                values = [run["test"].get(metric) for run in runs]
+                values = [float(value) for value in values
+                          if isinstance(value, (int, float)) and math.isfinite(value)]
+                if values:
+                    metrics[metric] = sum(values) / len(values)
+            max_epoch = max((len(run["history"]) for run in runs), default=0)
+            history = []
+            for index in range(max_epoch):
+                row = {"epoch": index + 1}
+                for source, target in (("train_mse", "train_mse"), ("val_mae", "val_mae")):
+                    values = [run["history"][index].get(source) for run in runs
+                              if index < len(run["history"])]
+                    values = [float(value) for value in values
+                              if isinstance(value, (int, float)) and math.isfinite(value)]
+                    if values:
+                        row[target] = sum(values) / len(values)
+                history.append(row)
+            models.append({"key": key, "name": model["name"], "run_count": len(runs),
+                           "metrics": metrics, "history": history})
+        self._json(200, {
+            "source": "repository_archive",
+            "dataset": "Udacity 공개 시뮬레이터 주행 데이터",
+            "campus_data": False,
+            "models": models,
+        })
 
     def _stream_frames(self):
         self.send_response(200)

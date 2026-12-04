@@ -10,6 +10,7 @@
   let inspectionActive = false;
   let lastRecords = [];
   let metricFiles = [];
+  let experimentModels = [];
 
   function setTab(name) {
     tabs.forEach((tab) => {
@@ -227,7 +228,7 @@
     ctx.scale(ratio, ratio);
     ctx.clearRect(0, 0, width, height);
     const left = 44, right = width - 38, top = 18, bottom = height - 30;
-    const losses = epochs.flatMap((e) => [e.train_loss, e.val_loss]).filter(Number.isFinite);
+    const losses = epochs.flatMap((e) => [e.train_loss, e.train_mse, e.val_loss, e.val_mae]).filter(Number.isFinite);
     const maxLoss = Math.max(0.01, ...losses) * 1.08;
     ctx.font = "11px system-ui";
     ctx.strokeStyle = "#26343c";
@@ -250,9 +251,14 @@
       });
       ctx.stroke();
     };
-    drawSeries("train_loss", "#52bd88", (value) => value / maxLoss);
-    drawSeries("val_loss", "#e7a95a", (value) => value / maxLoss);
+    const trainKey = epochs.some((e) => Number.isFinite(e.train_mse)) ? "train_mse" : "train_loss";
+    const valKey = epochs.some((e) => Number.isFinite(e.val_mae)) ? "val_mae" : "val_loss";
+    drawSeries(trainKey, "#52bd88", (value) => value / maxLoss);
+    drawSeries(valKey, "#e7a95a", (value) => value / maxLoss);
     drawSeries("accuracy", "#6da6ec", (value) => value > 1 ? value / 100 : value);
+    $("#train-legend").textContent = trainKey;
+    $("#val-legend").textContent = valKey;
+    document.querySelector(".chart-legend span:last-child").hidden = !epochs.some((e) => Number.isFinite(e.accuracy));
     ctx.fillStyle = "#8f9da4";
     ctx.fillText("1", left, height - 8);
     ctx.fillText(String(epochs.length), right - 6, height - 8);
@@ -261,25 +267,74 @@
   async function loadMetrics(file) {
     const raw = await file.text();
     const parsed = JSON.parse(raw);
-    const epochs = Array.isArray(parsed) ? parsed : parsed.epochs;
+    const epochs = Array.isArray(parsed) ? parsed : parsed.epochs || parsed.hist;
     if (!Array.isArray(epochs) || !epochs.length) throw new Error("epochs 배열이 들어 있는 JSON 파일을 선택해 주세요.");
     const normalized = epochs.map((item, index) => ({
       epoch: Number(item.epoch ?? index + 1),
       train_loss: item.train_loss == null ? NaN : Number(item.train_loss),
+      train_mse: item.train_mse == null ? NaN : Number(item.train_mse),
       val_loss: item.val_loss == null ? NaN : Number(item.val_loss),
+      val_mae: item.val_mae == null ? NaN : Number(item.val_mae),
       accuracy: item.accuracy == null ? NaN : Number(item.accuracy),
     }));
-    if (!normalized.some((item) => Number.isFinite(item.train_loss) || Number.isFinite(item.val_loss) || Number.isFinite(item.accuracy))) {
-      throw new Error("각 epoch에 train_loss, val_loss, accuracy 중 하나 이상이 필요합니다.");
+    if (!normalized.some((item) => Number.isFinite(item.train_loss) || Number.isFinite(item.train_mse) || Number.isFinite(item.val_loss) || Number.isFinite(item.val_mae) || Number.isFinite(item.accuracy))) {
+      throw new Error("각 epoch에 train_loss, train_mse, val_loss, val_mae, accuracy 중 하나 이상이 필요합니다.");
     }
     drawChart(normalized);
-    const valLoss = normalized.map((item) => item.val_loss).filter(Number.isFinite);
+    const valLoss = normalized.map((item) => Number.isFinite(item.val_loss) ? item.val_loss : item.val_mae).filter(Number.isFinite);
     const accuracy = normalized.map((item) => item.accuracy).filter(Number.isFinite);
     $("#metrics-label").textContent = file.name;
+    $("#metrics-summary-title").textContent = "IMPORTED TRAINING LOG";
+    $("#metric-count-label").textContent = "기록 epoch 수";
+    $("#metric-primary-label").textContent = "최저 검증 지표";
+    $("#metric-secondary-label").textContent = "최고 accuracy";
     $("#epoch-count").textContent = normalized.length.toLocaleString("ko-KR");
     $("#best-loss").textContent = valLoss.length ? Math.min(...valLoss).toFixed(4) : "—";
     $("#best-accuracy").textContent = accuracy.length ? `${(Math.max(...accuracy) * (Math.max(...accuracy) <= 1 ? 100 : 1)).toFixed(1)}%` : "—";
+    $("#metrics-source").textContent = parsed.test?.mae != null
+      ? `시험 MAE ${Number(parsed.test.mae).toFixed(4)} · 선택한 JSON 결과`
+      : "선택한 JSON 파일의 학습 기록";
     $("#metrics-error").textContent = "";
+  }
+
+  function showExperiment(model) {
+    if (!model) return;
+    drawChart(model.history || []);
+    const metrics = model.metrics || {};
+    $("#metrics-label").textContent = `${model.key} · ${model.run_count}회 평균`;
+    $("#metrics-summary-title").textContent = "TEST SET SUMMARY";
+    $("#metric-count-label").textContent = "반복 실험 수";
+    $("#metric-primary-label").textContent = "시험 MAE";
+    $("#metric-secondary-label").textContent = "곡선 구간 MAE";
+    $("#epoch-count").textContent = `${model.run_count}회`;
+    $("#best-loss").textContent = Number.isFinite(metrics.mae) ? metrics.mae.toFixed(4) : "—";
+    $("#best-accuracy").textContent = Number.isFinite(metrics.mae_curve) ? metrics.mae_curve.toFixed(4) : "—";
+    $("#metrics-source").textContent = "공개 시뮬레이터 주행 데이터 · 시험셋 MAE";
+    $("#training-state").textContent = "저장 결과 연결됨";
+    $("#training-state").className = "badge green";
+    $("#metrics-error").textContent = "";
+  }
+
+  async function loadRepositoryExperiments() {
+    try {
+      const response = await fetch("/api/training/results", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "저장된 학습 결과를 불러오지 못했습니다.");
+      experimentModels = result.models || [];
+      const select = $("#model-select");
+      select.innerHTML = experimentModels.length
+        ? experimentModels.map((model, index) => `<option value="experiment:${index}">${escapeHtml(model.key)} · ${escapeHtml(model.name)} (${model.run_count}회)</option>`).join("")
+        : "<option>저장된 모델 결과가 없습니다</option>";
+      select.disabled = experimentModels.length === 0;
+      if (experimentModels.length) showExperiment(experimentModels[0]);
+      else throw new Error("표시할 학습 결과가 없습니다.");
+    } catch (error) {
+      $("#training-state").textContent = "Pi 서버 연결 필요";
+      $("#training-state").className = "badge amber";
+      $("#model-select").innerHTML = "<option>서버 결과를 불러올 수 없습니다</option>";
+      $("#model-select").disabled = true;
+      $("#metrics-error").textContent = error.message;
+    }
   }
 
   function initializeOfflinePreview() {
@@ -377,6 +432,10 @@
     }
   });
   $("#model-select").addEventListener("change", async (event) => {
+    if (event.target.value.startsWith("experiment:")) {
+      showExperiment(experimentModels[Number(event.target.value.split(":")[1])]);
+      return;
+    }
     const file = metricFiles[Number(event.target.value)];
     if (!file) return;
     try { await loadMetrics(file); }
@@ -394,6 +453,7 @@
     $("#camera-feed").src = $("#camera-feed").dataset.liveSrc;
     $("#drive-feed").src = $("#drive-feed").dataset.liveSrc;
     refresh();
+    loadRepositoryExperiments();
     setInterval(refresh, 1000);
   }
 })();

@@ -77,16 +77,16 @@
       </section>
 
       <section class="tab-panel" id="panel-training" role="tabpanel" hidden>
-        <div class="panel-title"><div><p class="eyebrow">MODEL EVALUATION</p><h2>AI 학습 결과</h2><p>GI에서 수집한 주행 이미지와 모델별 학습 지표를 비교합니다.</p></div><span class="badge amber">학습 실행기 미연결</span></div>
-        <div class="notice"><b>현재 코드 상태</b><span>GI는 주행 이미지와 조향 라벨을 저장합니다. 모델 학습 실행 코드와 성능 지표 생성기는 저장소에 없어 여기서는 학습값을 만들지 않습니다.</span></div>
+        <div class="panel-title"><div><p class="eyebrow">MODEL EVALUATION</p><h2>AI 모델 학습 결과</h2><p>저장된 모델 실험의 학습 곡선과 시험 지표를 비교합니다.</p></div><span class="badge amber" id="training-state">결과 확인 중</span></div>
+        <div class="notice"><b>데이터 범위</b><span id="training-note">저장소에 포함된 사전 학습 실험 결과를 불러옵니다. 공개 시뮬레이터 주행 데이터 기반이며 캠퍼스 실측 학습이나 웹앱에서의 새 학습 실행 결과는 아닙니다.</span></div>
         <div class="training-tools">
-          <label class="file-picker">모델 결과 JSON 추가<input id="metrics-file" type="file" accept="application/json,.json" multiple /></label>
-          <label class="model-select-label" for="model-select">비교 모델</label><select id="model-select" disabled><option>결과 JSON을 추가해 주세요</option></select>
-          <span class="small-note">실제 학습 결과 파일을 불러오면 loss·정확도 지표를 표시합니다.</span>
+          <label class="model-select-label" for="model-select">비교 모델</label><select id="model-select" disabled><option>결과 불러오는 중</option></select>
+          <label class="file-picker">결과 JSON 열기<input id="metrics-file" type="file" accept="application/json,.json" multiple /></label>
+          <span class="small-note">A–E 실험 결과는 여러 seed의 평균값입니다.</span>
         </div>
         <div class="metrics-layout">
-          <article class="metric-card"><div class="metric-head"><div><small>TRAINING METRICS</small><h3>학습 곡선</h3></div><span id="metrics-label">파일 없음</span></div><canvas id="metrics-chart" height="240" aria-label="학습 손실 및 정확도 그래프"></canvas><div class="chart-legend"><span><i class="legend-green"></i>train_loss</span><span><i class="legend-orange"></i>val_loss</span><span><i class="legend-blue"></i>accuracy</span></div><p class="inline-error" id="metrics-error" role="status"></p></article>
-          <article class="metric-card dataset-card"><small>DATASET</small><h3>학습 데이터 정보</h3><div class="dataset-stat"><b id="epoch-count">—</b><span>학습 epoch</span></div><div class="dataset-stat"><b id="best-loss">—</b><span>최저 검증 loss</span></div><div class="dataset-stat"><b id="best-accuracy">—</b><span>최고 accuracy</span></div><p class="small-note">지원 형식: <code>{"epochs":[{"epoch":1,"train_loss":0.4,"val_loss":0.5,"accuracy":0.8}]}</code></p></article>
+          <article class="metric-card"><div class="metric-head"><div><small>TRAINING METRICS</small><h3>학습 곡선</h3></div><span id="metrics-label">결과 없음</span></div><canvas id="metrics-chart" height="240" aria-label="모델 학습 곡선"></canvas><div class="chart-legend"><span><i class="legend-green"></i><span id="train-legend">train loss</span></span><span><i class="legend-orange"></i><span id="val-legend">validation</span></span><span><i class="legend-blue"></i>accuracy</span></div><p class="inline-error" id="metrics-error" role="status"></p></article>
+          <article class="metric-card dataset-card"><small id="metrics-summary-title">TEST SET SUMMARY</small><h3>시험 데이터 지표</h3><div class="dataset-stat"><b id="epoch-count">—</b><span id="metric-count-label">반복 실험 수</span></div><div class="dataset-stat"><b id="best-loss">—</b><span id="metric-primary-label">시험 MAE</span></div><div class="dataset-stat"><b id="best-accuracy">—</b><span id="metric-secondary-label">곡선 구간 MAE</span></div><p class="small-note" id="metrics-source">모델을 선택하면 저장된 결과를 표시합니다.</p></article>
         </div>
       </section>
 
