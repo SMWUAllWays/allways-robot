@@ -160,6 +160,9 @@ __pycache__/
 .venv/
 venv/
 
+# Robot camera training captures (keep local to the Raspberry Pi)
+/data/training_sessions/
+
 # Environment variables
 .env
 .env.*

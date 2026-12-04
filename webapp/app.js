@@ -1,410 +1,512 @@
-const CAMPUS = {
-  center: { lat: 37.546475, lng: 126.9646916 },
-  bounds: { north: 37.5521, south: 37.5408, west: 126.9568, east: 126.9726 },
-  nodes: {
-    gate: { name: '평화문 · 제1캠퍼스 정문 (09)', position: null, xy: [112, 392] },
-    queen: { name: '순헌관 · 본관 (01)', position: null, xy: [354, 194] },
-    myung: { name: '명신관 · 서관 (05)', position: null, xy: [531, 237] },
-    library: { name: '중앙도서관 (22)', position: null, xy: [435, 373] },
-    union: { name: '학생회관 (10)', position: null, xy: [594, 344] },
-    science: { name: '과학관 (23)', position: null, xy: [716, 230] },
-  },
-  edges: [
-    { id: 'gate-queen', from: 'gate', to: 'queen', width: 1120, slope: 3, distance: 170, stairs: false, obstacle: false, note: '폭이 넉넉하고 경사가 완만해요.' },
-    { id: 'gate-myung', from: 'gate', to: 'myung', width: 870, slope: 7, distance: 135, stairs: false, obstacle: false, note: '짧지만 경사가 조금 있는 구간이에요.' },
-    { id: 'queen-library', from: 'queen', to: 'library', width: 960, slope: 2, distance: 145, stairs: false, obstacle: false, note: '넓고 완만한 구간이에요.' },
-    { id: 'myung-library', from: 'myung', to: 'library', width: 760, slope: 4, distance: 160, stairs: false, obstacle: false, note: '안전 여유 폭을 확인해 주세요.' },
-    { id: 'myung-union', from: 'myung', to: 'union', width: 720, slope: 1, distance: 100, stairs: true, obstacle: false, note: '계단이 포함된 구간이에요.' },
-    { id: 'library-union', from: 'library', to: 'union', width: 900, slope: 5, distance: 120, stairs: false, obstacle: true, note: '최근 측정에서 통로 장애물이 기록됐어요.' },
-    { id: 'queen-science', from: 'queen', to: 'science', width: 820, slope: 4, distance: 210, stairs: false, obstacle: true, note: '보행 공간이 넓지만 장애물 확인이 필요해요.' },
-    { id: 'science-union', from: 'science', to: 'union', width: 1040, slope: 2, distance: 160, stairs: false, obstacle: false, note: '넓고 완만한 구간이에요.' },
-    { id: 'myung-science', from: 'myung', to: 'science', width: 790, slope: 9, distance: 155, stairs: false, obstacle: false, note: '경사도가 큰 구간이에요.' },
-  ],
-};
+(() => {
+  "use strict";
 
-const presets = {
-  wheelchair: { width: 650, slope: 8, margin: 100 },
-  walker: { width: 520, slope: 10, margin: 80 },
-  custom: null,
-};
-const $ = (selector) => document.querySelector(selector);
-const state = { selectedRouteId: null, routes: [], map: null, overlays: [], usingGoogleMap: false, toastTimer: null, blockedEdgeIds: new Set(), journeyActive: false, journeyStep: 0 };
+  const $ = (selector) => document.querySelector(selector);
+  const tabs = [...document.querySelectorAll(".tab")];
+  let armed = false;
+  let driving = false;
+  let pointer = { x: 400, y: 400 };
+  let lastMoveAt = 0;
+  let inspectionActive = false;
+  let lastRecords = [];
+  let metricFiles = [];
+  let experimentModels = [];
+  let datasetStatus = { active: false, session_id: null, sample_count: 0 };
 
-function initPlaces() {
-  const entries = Object.entries(CAMPUS.nodes);
-  for (const id of ['start-place', 'end-place']) {
-    const select = document.getElementById(id);
-    select.innerHTML = entries.map(([key, node]) => `<option value="${key}">${node.name}</option>`).join('');
+  function setTab(name) {
+    tabs.forEach((tab) => {
+      const selected = tab.dataset.tab === name;
+      tab.classList.toggle("active", selected);
+      tab.setAttribute("aria-selected", String(selected));
+    });
+    document.querySelectorAll(".tab-panel").forEach((panel) => {
+      const selected = panel.id === `panel-${name}`;
+      panel.hidden = !selected;
+      panel.classList.toggle("active", selected);
+    });
   }
-  $('#start-place').value = 'gate';
-  $('#end-place').value = 'library';
-}
 
-function getConditions() {
-  return {
-    width: Math.max(0, Number($('#width-input').value) || 0),
-    slope: Math.max(0, Number($('#slope-input').value) || 0),
-    margin: Math.max(0, Number($('#margin-input').value) || 0),
-    avoidStairs: $('#avoid-stairs').checked,
-    avoidObstacles: $('#avoid-obstacles').checked,
-    preferGentle: true,
+  async function postJson(path, payload) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "요청을 처리하지 못했습니다.");
+    return result;
+  }
+
+  function setManualState(isArmed, isDriving = false) {
+    armed = isArmed;
+    driving = isDriving;
+    $("#manual-state").textContent = driving ? "수동 주행 중" : armed ? "조작 준비" : "조작 비활성";
+    $("#manual-state").className = `badge ${driving ? "red" : armed ? "green" : "muted"}`;
+    $("#arm-button").textContent = armed ? "수동 조작 비활성화" : "수동 조작 활성화";
+    $("#stop-button").disabled = !armed;
+    $("#drive-view").classList.toggle("armed", armed);
+    $("#drive-hint").textContent = driving ? "마지막 조향·속도 유지 · 즉시 정지 버튼으로 멈춤" : armed ? "화면을 눌러 주행을 시작하고 움직여 조작" : "수동 조작을 활성화해 주세요";
+    updateDatasetControls();
+  }
+
+  function updateDatasetControls() {
+    const start = $("#dataset-start");
+    if (!start) return;
+    start.disabled = !armed || datasetStatus.active;
+    $("#dataset-stop").disabled = !datasetStatus.active;
+    const download = $("#dataset-download");
+    const hasClosedSession = Boolean(datasetStatus.session_id && !datasetStatus.active);
+    download.hidden = !hasClosedSession;
+    if (hasClosedSession) download.href = `/api/datasets/${encodeURIComponent(datasetStatus.session_id)}.zip`;
+    if (datasetStatus.active) {
+      $("#dataset-state").textContent = `수집 중 · 학습 샘플 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}세트 · 최대 5세트/초`;
+    } else if (datasetStatus.session_id) {
+      const error = datasetStatus.last_error ? ` · ${datasetStatus.last_error}` : "";
+      $("#dataset-state").textContent = `수집 종료 · 학습 샘플 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}세트 저장${error}`;
+    } else {
+      $("#dataset-state").textContent = armed ? "트랙 이름을 입력하세요. 원본·GI 학습 이미지와 조향·센서 라벨을 함께 저장합니다." : "수동 조작을 활성화한 뒤 트랙 이름을 입력하세요.";
+    }
+  }
+
+  function setDatasetStatus(status) {
+    datasetStatus = status || { active: false, session_id: null, sample_count: 0 };
+    updateDatasetControls();
+  }
+
+  function positionFromEvent(event) {
+    const rect = $("#drive-view").getBoundingClientRect();
+    const x = Math.max(0, Math.min(799, Math.round((event.clientX - rect.left) / rect.width * 800)));
+    const y = Math.max(0, Math.min(479, Math.round((event.clientY - rect.top) / rect.height * 480)));
+    pointer = { x, y };
+    $("#drive-crosshair").style.left = `${x / 8}%`;
+    $("#drive-crosshair").style.top = `${y / 4.8}%`;
+    const steer = x < 320 ? "좌측" : x > 480 ? "우측" : "중앙";
+    $("#steer-readout").textContent = `${steer} · X ${x}`;
+  }
+
+  async function sendControl(action) {
+    try {
+      await postJson("/api/control", { action, ...pointer });
+      $("#manual-error").textContent = "";
+    } catch (error) {
+      $("#manual-error").textContent = error.message;
+      if (action !== "arm") setManualState(false);
+    }
+  }
+
+  async function stopAndDisarm() {
+    driving = false;
+    if (datasetStatus.active) {
+      try { setDatasetStatus(await postJson("/api/dataset/stop", {})); } catch (error) {
+        $("#dataset-state").textContent = error.message;
+      }
+    }
+    try { await postJson("/api/control", { action: "stop" }); } catch (error) {
+      $("#manual-error").textContent = error.message;
+    }
+    setManualState(false);
+  }
+
+  function formatNumber(value, digits = 0) {
+    return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "—";
+  }
+
+  function formatTime(epochSeconds) {
+    if (!epochSeconds) return "—";
+    return new Date(epochSeconds * 1000).toLocaleTimeString("ko-KR", { hour12: false });
+  }
+
+  const statusText = {
+    passable: "통과 가능",
+    caution: "주의",
+    blocked: "기준 미달",
+    unknown: "확인 필요",
   };
-}
 
-function isEdgeUsable(edge, conditions) {
-  if (state.blockedEdgeIds.has(edge.id)) return false;
-  if (edge.width < conditions.width + conditions.margin) return false;
-  if (edge.slope > conditions.slope) return false;
-  if (conditions.avoidStairs && edge.stairs) return false;
-  if (conditions.avoidObstacles && edge.obstacle) return false;
-  return true;
-}
+  function setAssessment(node, key) {
+    node.textContent = statusText[key] || "확인 대기";
+    node.className = `assessment-${key || "unknown"}`;
+  }
 
-function enumerateRoutes(start, end, conditions) {
-  if (start === end) return [];
-  const found = [];
-  const maxDepth = Object.keys(CAMPUS.nodes).length - 1;
-  function walk(current, visited, path) {
-    if (current === end) {
-      const edges = path;
-      const distance = edges.reduce((sum, edge) => sum + edge.distance, 0);
-      const maxSlope = Math.max(...edges.map((edge) => edge.slope));
-      const minWidth = Math.min(...edges.map((edge) => edge.width));
-      const score = distance + edges.reduce((sum, edge) => sum + edge.slope * 3 + (edge.obstacle ? 120 : 0), 0);
-      found.push({ id: edges.map((edge) => edge.id).join('|'), edges, nodes: [start, ...edges.map((edge) => edge.from === current ? edge.to : edge.to)], distance, maxSlope, minWidth, score });
+  function updateSensors(sensorState, demo = false) {
+    const badge = $("#sensor-badge");
+    if (!sensorState?.connected || !sensorState.reading) {
+      badge.textContent = "센서 연결 오류";
+      badge.className = "badge red";
+      ["right-value", "left-value", "front-value", "slope-value"].forEach((id) => { $(`#${id}`).textContent = "—"; });
+      $("#sensor-footnote").textContent = sensorState?.error || "센서값을 받을 수 없습니다.";
+      $("#ready-sensors").className = "";
+      $("#ready-sensors-text").textContent = sensorState?.error ? "센서 처리 오류" : "센서값 수신 대기";
+      ["front-assessment", "width-assessment", "slope-assessment"].forEach((id) => setAssessment($(`#${id}`), "unknown"));
       return;
     }
-    if (path.length >= maxDepth) return;
-    for (const edge of CAMPUS.edges) {
-      if (!isEdgeUsable(edge, conditions)) continue;
-      const next = edge.from === current ? edge.to : edge.to === current ? edge.from : null;
-      if (!next || visited.has(next)) continue;
-      const nextPath = [...path, edge];
-      walk(next, new Set([...visited, next]), nextPath);
+    const r = sensorState.reading;
+    badge.textContent = demo ? "예시값 · 시연" : "실측 연결됨";
+    badge.className = `badge ${demo ? "amber" : "green"}`;
+    $("#right-value").textContent = formatNumber(r.right_mm);
+    $("#left-value").textContent = formatNumber(r.left_mm);
+    $("#front-value").textContent = formatNumber(r.front_mm);
+    $("#slope-value").textContent = formatNumber(r.slope_deg, 1);
+    $("#sensor-footnote").textContent = demo ? "시연용 가상 데이터 · 실제 센서값이 아닙니다" : `측정 ${formatTime(r.measured_at)} · 센서 오류 없이 연결 중`;
+    $("#ready-sensors").className = demo ? "demo" : "ready";
+    $("#ready-sensors-text").textContent = demo ? "오프라인 예시 데이터" : "실측 센서값 수신 중";
+    $("#width-detail").textContent = `계산 폭 ${formatNumber(r.width_mm)} mm · 통행 기준 900 mm + 여유 50 mm`;
+    setAssessment($("#front-assessment"), r.front_mm == null ? "unknown" : r.front_mm <= 300 ? "blocked" : "passable");
+    const widthKey = r.width_mm == null ? "unknown" : r.width_mm < 900 ? "blocked" : r.width_mm < 950 ? "caution" : "passable";
+    setAssessment($("#width-assessment"), widthKey);
+    const slopeKey = r.slope_percent == null ? "unknown" : Math.abs(r.slope_percent) > 8 ? "blocked" : "passable";
+    setAssessment($("#slope-assessment"), slopeKey);
+  }
+
+  function colorFor(status) {
+    return ({ passable: "#56bd87", caution: "#e9ae54", blocked: "#e46d68", unknown: "#697680" })[status] || "#697680";
+  }
+
+  function updateRoute(records) {
+    lastRecords = records;
+    const counts = { passable: 0, caution: 0, blocked: 0, unknown: 0 };
+    records.forEach((record) => { counts[record.passability in counts ? record.passability : "unknown"] += 1; });
+    $("#pass-count").textContent = counts.passable;
+    $("#caution-count").textContent = counts.caution;
+    $("#blocked-count").textContent = counts.blocked;
+    $("#unknown-count").textContent = counts.unknown;
+    $("#sample-count").textContent = records.length;
+    $("#route-count").textContent = `${records.length.toLocaleString("ko-KR")}개 측정 지점`;
+    const overall = $("#overall-result");
+    const overallTitle = $("#overall-title");
+    const overallDetail = $("#overall-detail");
+    const statusKey = !records.length ? "unknown"
+      : counts.blocked ? "blocked"
+        : counts.unknown ? "unknown"
+          : counts.caution ? "caution" : "passable";
+    overall.className = `overall-result ${statusKey}`;
+    overallTitle.textContent = !records.length ? "측정 대기"
+      : counts.blocked ? "기준 미달 구간이 기록됐습니다"
+        : counts.unknown ? "센서 확인이 필요한 구간이 있습니다"
+          : counts.caution ? "주의 구간이 기록됐습니다" : "모든 측정 샘플이 기본 기준을 충족했습니다";
+    overallDetail.textContent = !records.length ? "실제 센서 샘플을 기록하면 이동 판정 요약을 표시합니다."
+      : `${records.length.toLocaleString("ko-KR")}개 센서 샘플 기준 · 통과 ${counts.passable} · 주의 ${counts.caution} · 기준 미달 ${counts.blocked} · 확인 필요 ${counts.unknown}`;
+
+    const svg = $("#route-map");
+    if (!records.length) {
+      svg.innerHTML = '<text x="500" y="115" text-anchor="middle" class="map-empty">기록을 시작하면 측정 경로가 표시됩니다</text>';
+    } else {
+      const maxPoints = 46;
+      const stride = Math.max(1, Math.ceil(records.length / maxPoints));
+      const points = records.filter((_, index) => index % stride === 0 || index === records.length - 1);
+      const coordinates = points.map((record, index) => ({
+        x: 55 + (index * 890) / Math.max(1, points.length - 1),
+        y: 112 + Math.sin(index * 0.82) * 43 + Math.cos(index * 0.27) * 19,
+        status: record.passability || "unknown",
+        record,
+      }));
+      const lines = coordinates.slice(1).map((point, index) => {
+        const prev = coordinates[index];
+        return `<line x1="${prev.x}" y1="${prev.y}" x2="${point.x}" y2="${point.y}" stroke="${colorFor(point.status)}" stroke-width="8" stroke-linecap="round" />`;
+      }).join("");
+      const nodes = coordinates.map((point, index) => `<g><circle cx="${point.x}" cy="${point.y}" r="${index === 0 || index === coordinates.length - 1 ? 13 : 7}" fill="${colorFor(point.status)}" stroke="#f6f8fa" stroke-width="3"/><text x="${point.x}" y="${point.y - 18}" text-anchor="middle" class="map-node-label">${index + 1}</text></g>`).join("");
+      svg.innerHTML = `<path d="M 28 112 H 55" stroke="#6b7781" stroke-width="3" stroke-dasharray="5 7"/>${lines}${nodes}<path d="M 945 112 H 972" stroke="#6b7781" stroke-width="3" stroke-dasharray="5 7"/><text x="28" y="205" class="map-end-label">START</text><text x="972" y="205" text-anchor="end" class="map-end-label">END</text>`;
+    }
+
+    const rows = records.slice(-80).reverse();
+    $("#result-rows").innerHTML = rows.length ? rows.map((r, reverseIndex) => {
+      const order = records.length - reverseIndex;
+      const status = r.passability || "unknown";
+      const obstacleText = r.front_mm == null ? "확인 불가" : r.front_mm <= 300 ? "정지 기준 이내" : "기준 밖";
+      return `<tr><td><b>${order.toLocaleString("ko-KR")}</b><small>${formatTime(r.measured_at)} · ${escapeHtml(r.checkpoint || "")}</small></td><td><span class="result-pill ${status}">${statusText[status] || statusText.unknown}</span></td><td>${obstacleText}<small>${formatNumber(r.front_mm)} mm</small></td><td>${formatNumber(r.left_mm)} mm</td><td>${formatNumber(r.right_mm)} mm</td><td>${formatNumber(r.width_mm)} mm</td><td>${formatNumber(r.slope_deg, 1)}°<small>${r.slope_status || ""}</small></td></tr>`;
+    }).join("") : '<tr><td colspan="7" class="empty-row">아직 점검 기록이 없습니다.</td></tr>';
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch("/api/status", { cache: "no-store" });
+      if (!response.ok) throw new Error("GI 상태를 가져올 수 없습니다.");
+      const status = await response.json();
+      $("#system-dot").classList.add("on");
+      $("#system-state").textContent = "라즈베리파이 연결됨";
+      $("#camera-state").textContent = status.camera === "ready" ? "실시간 수신" : "GI 화면 대기";
+      updateSensors(status.sensors);
+      if (status.control) setManualState(status.control.armed, status.control.driving);
+      setDatasetStatus(status.dataset);
+      inspectionActive = Boolean(status.inspection?.active);
+      $("#inspection-state").textContent = inspectionActive ? "점검 기록 중" : status.inspection?.sample_count ? "기록 완료" : "기록 대기";
+      $("#inspection-state").className = `badge ${inspectionActive ? "green" : "muted"}`;
+      $("#inspection-start").disabled = inspectionActive;
+      $("#inspection-stop").disabled = !inspectionActive;
+      $("#checkpoint-mark").disabled = !inspectionActive;
+      const recordsResponse = await fetch("/api/inspection.json", { cache: "no-store" });
+      if (recordsResponse.ok) updateRoute((await recordsResponse.json()).records || []);
+    } catch {
+      $("#system-dot").classList.remove("on");
+      $("#system-state").textContent = "라즈베리파이 연결 대기";
+      $("#camera-state").textContent = "서버 연결 필요";
+      $("#camera-offline").hidden = false;
     }
   }
-  walk(start, new Set([start]), []);
-  return found;
-}
 
-function getRouteNodes(route, start) {
-  const ids = [start];
-  let cursor = start;
-  for (const edge of route.edges) {
-    cursor = edge.from === cursor ? edge.to : edge.from;
-    ids.push(cursor);
-  }
-  return ids;
-}
-
-function formatDistance(meters) { return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`; }
-
-function routeLabel(route, index) {
-  if (index === 0) return '균형 추천';
-  if (route.distance === Math.min(...state.routes.map((item) => item.distance))) return '가장 짧은 길';
-  if (route.maxSlope === Math.min(...state.routes.map((item) => item.maxSlope))) return '경사 낮은 길';
-  return '대안 경로';
-}
-
-function renderRoutes() {
-  const list = $('#route-options');
-  $('#result-count').textContent = `${state.routes.length}개`;
-  if (!state.routes.length) {
-    list.innerHTML = '<div class="empty-routes">입력한 조건을 모두 만족하는 경로를 찾지 못했어요.<br />기기 폭이나 허용 경사도를 조금 조정하거나, 지도에서 미확인 구간을 확인해 주세요.</div>';
-    $('#segment-list').innerHTML = '<div class="empty-routes">선택할 수 있는 경로가 없습니다.</div>';
-    renderJourney();
-    return;
-  }
-  const sort = $('#sort-select').value;
-  const sorted = [...state.routes].sort((a, b) => sort === 'distance' ? a.distance - b.distance : sort === 'slope' ? a.maxSlope - b.maxSlope || a.distance - b.distance : a.score - b.score);
-  if (!sorted.some((route) => route.id === state.selectedRouteId)) state.selectedRouteId = sorted[0].id;
-  list.innerHTML = sorted.slice(0, 3).map((route, index) => {
-    const selected = route.id === state.selectedRouteId;
-    const label = routeLabel(route, index);
-    const stops = getRouteNodes(route, $('#start-place').value).slice(1, -1).map((id) => CAMPUS.nodes[id].name.replace(/ 앞$/, '')).join(' · ');
-    return `<button class="route-card ${selected ? 'selected' : ''}" data-route-id="${route.id}" aria-pressed="${selected}">
-      <div class="route-card-head"><div class="route-card-title"><span class="route-number">${String(index + 1).padStart(2, '0')}</span><h4>${label}</h4></div>${index === 0 ? '<span class="recommend-tag">조건 적합</span>' : ''}</div>
-      <div class="route-metrics"><strong>${formatDistance(route.distance)}</strong><span>약 ${Math.max(2, Math.round(route.distance / 65))}분</span><i class="metric-divider"></i><span>최대 경사 ${route.maxSlope}%</span></div>
-      <p class="route-reason">${stops ? `경유: ${stops}` : `${CAMPUS.nodes[$('#start-place').value].name}에서 목적지로 바로 이동해요.`}<br />통로 최소 폭 ${route.minWidth}mm · 입력 조건 충족</p>
-      <div class="route-tags"><span>계단 없음</span><span>장애물 정보 확인</span><span>안전 여유 ${getConditions().margin}mm 반영</span></div>
-    </button>`;
-  }).join('');
-  list.querySelectorAll('.route-card').forEach((button) => button.addEventListener('click', () => {
-    state.selectedRouteId = button.dataset.routeId;
-    renderRoutes(); renderSegments(); drawMapOverlays();
-  }));
-  renderSegments();
-  drawMapOverlays();
-  renderJourney();
-}
-
-function currentRoute() { return state.routes.find((route) => route.id === state.selectedRouteId); }
-
-function renderJourney() {
-  const route = currentRoute();
-  const status = $('#journey-status');
-  const instruction = $('#journey-instruction');
-  const button = $('#start-journey');
-  if (!route) {
-    status.textContent = '현재 조건에 맞는 경로가 없어요';
-    instruction.textContent = '이동 조건을 조정하거나 출발지와 도착지를 다시 선택해 주세요.';
-    button.textContent = '이동 안내 시작';
-    return;
-  }
-  if (!state.journeyActive) {
-    status.textContent = `${CAMPUS.nodes[$('#start-place').value].name}에서 출발 준비`;
-    instruction.textContent = `선택한 경로는 ${formatDistance(route.distance)}예요. 이동 안내를 시작하면 구간별 정보를 보여드려요.`;
-    button.textContent = '이동 안내 시작';
-    return;
-  }
-  if (state.journeyStep >= route.edges.length) {
-    status.textContent = '목적지에 도착했어요';
-    instruction.textContent = `${CAMPUS.nodes[$('#end-place').value].name}에 도착했습니다. 안내를 마쳤어요.`;
-    button.textContent = '안내 다시 보기';
-    return;
-  }
-  const edge = route.edges[state.journeyStep];
-  const start = $('#start-place').value;
-  const nodes = getRouteNodes(route, start);
-  const from = nodes[state.journeyStep];
-  const to = nodes[state.journeyStep + 1];
-  status.textContent = `구간 ${state.journeyStep + 1}/${route.edges.length} · ${CAMPUS.nodes[from].name}에서 ${CAMPUS.nodes[to].name} 방향`;
-  instruction.textContent = `약 ${formatDistance(edge.distance)} · 통로 폭 ${edge.width}mm · 경사 ${edge.slope}%${edge.stairs ? ' · 계단 구간' : ''}${edge.obstacle ? ' · 장애물 정보 확인 필요' : ''}`;
-  button.textContent = '다음 구간 안내';
-}
-
-function advanceJourney() {
-  const route = currentRoute();
-  if (!route) { showToast('먼저 이동 가능한 경로를 선택해 주세요.'); return; }
-  if (!state.journeyActive || state.journeyStep >= route.edges.length) {
-    state.journeyActive = true;
-    state.journeyStep = 0;
-  } else {
-    state.journeyStep += 1;
-  }
-  renderJourney();
-}
-
-function simulateObstacle() {
-  const route = currentRoute();
-  if (!route) { showToast('장애물 상황을 표시할 경로가 없어요.'); return; }
-  if (!state.journeyActive) state.journeyActive = true;
-  const index = Math.min(state.journeyStep, route.edges.length - 1);
-  const edge = route.edges[index];
-  state.blockedEdgeIds.add(edge.id);
-  state.journeyStep = 0;
-  runSearch();
-  if (state.routes.length) {
-    $('#journey-status').textContent = '장애물 상황을 반영해 우회 경로를 찾았어요';
-    $('#journey-instruction').textContent = `${CAMPUS.nodes[edge.from].name} ↔ ${CAMPUS.nodes[edge.to].name} 구간을 시연상 통행 불가로 표시했어요. 새 경로를 확인해 주세요.`;
-    $('#start-journey').textContent = '우회 경로 안내 시작';
-    showToast('시연용 장애물 상황을 반영해 경로를 다시 계산했어요.');
-  } else {
-    $('#journey-status').textContent = '우회 가능한 경로가 없어요';
-    $('#journey-instruction').textContent = '안전한 경로가 확인되지 않아 이동을 멈추고 주변에 도움을 요청해야 해요.';
-  }
-}
-
-function renderSegments() {
-  const route = currentRoute();
-  const container = $('#segment-list');
-  if (!route) return;
-  const start = $('#start-place').value;
-  const ids = getRouteNodes(route, start);
-  container.innerHTML = route.edges.map((edge, index) => {
-    const status = edge.slope >= getConditions().slope * .8 || edge.width < getConditions().width + getConditions().margin + 100 ? 'caution' : 'pass';
-    const label = status === 'caution' ? '여유 확인' : '조건 적합';
-    const extras = [edge.stairs ? '계단' : null, edge.obstacle ? '장애물' : null].filter(Boolean);
-    return `<div class="segment-item"><span class="segment-index">${String(index + 1).padStart(2, '0')}</span><div class="segment-copy"><strong>${CAMPUS.nodes[ids[index]].name} → ${CAMPUS.nodes[ids[index + 1]].name}</strong><span>폭 ${edge.width}mm · 경사 ${edge.slope}% · ${formatDistance(edge.distance)}${extras.length ? ` · ${extras.join(', ')}` : ''} · ${edge.note}</span></div><span class="segment-status ${status}">${label}</span></div>`;
-  }).join('');
-}
-
-function edgeStatus(edge) {
-  const conditions = getConditions();
-  if (isEdgeUsable(edge, conditions)) return edge.slope >= conditions.slope * .8 || edge.width < conditions.width + conditions.margin + 100 ? 'caution' : 'safe';
-  return 'blocked';
-}
-
-function clearGoogleOverlays() { state.overlays.forEach((overlay) => overlay.setMap(null)); state.overlays = []; }
-
-function drawMapOverlays() {
-  const route = currentRoute();
-  const schematicEdges = $('#schematic-edges');
-  const schematicRoute = $('#schematic-route');
-  const schematicPins = $('#schematic-pins');
-  if (schematicEdges) {
-    schematicEdges.innerHTML = CAMPUS.edges.map((edge) => {
-      const a = CAMPUS.nodes[edge.from].xy; const b = CAMPUS.nodes[edge.to].xy; const status = edgeStatus(edge);
-      return `<path d="M${a[0]} ${a[1]} L${b[0]} ${b[1]}" class="map-edge ${status}"/>`;
-    }).join('');
-    if (route) {
-      const nodes = getRouteNodes(route, $('#start-place').value);
-      const points = nodes.map((id) => CAMPUS.nodes[id].xy.map((n) => `${n}`).join(',')).join(' ');
-      schematicRoute.innerHTML = `<polyline points="${points}" class="selected-route-line"/>`;
-      schematicPins.innerHTML = nodes.map((id, index) => {
-        const [x, y] = CAMPUS.nodes[id].xy; const isStart = index === 0; const isEnd = index === nodes.length - 1;
-        const label = CAMPUS.nodes[id].name.replace(/ 앞$/, '');
-        return `<g class="map-pin ${isStart ? 'start' : ''} ${isEnd ? 'end' : ''}" transform="translate(${x} ${y})"><circle r="11" class="pin-halo"/><circle r="5.5" class="pin-core"/><text x="0" y="-17">${label}</text></g>`;
-      }).join('');
-    } else { schematicRoute.innerHTML = ''; schematicPins.innerHTML = ''; }
-  }
-  if (state.map && state.usingGoogleMap) {
-    clearGoogleOverlays();
-    for (const edge of CAMPUS.edges) {
-      const status = edgeStatus(edge);
-      const fromPosition = CAMPUS.nodes[edge.from].position; const toPosition = CAMPUS.nodes[edge.to].position;
-      if (!fromPosition || !toPosition) continue;
-      const polyline = new google.maps.Polyline({ map: state.map, path: [fromPosition, toPosition], strokeColor: status === 'safe' ? '#4b956e' : status === 'caution' ? '#d29c4d' : '#cf8a75', strokeOpacity: status === 'blocked' ? .56 : .78, strokeWeight: status === 'blocked' ? 4 : 5, clickable: true, zIndex: status === 'blocked' ? 1 : 2 });
-      polyline.addListener('click', () => showToast(`${CAMPUS.nodes[edge.from].name} ↔ ${CAMPUS.nodes[edge.to].name} · 폭 ${edge.width}mm · 경사 ${edge.slope}%${edge.stairs ? ' · 계단' : ''}${edge.obstacle ? ' · 장애물' : ''}`));
-      state.overlays.push(polyline);
+  function drawChart(epochs) {
+    const canvas = $("#metrics-chart");
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.max(320, canvas.clientWidth);
+    const height = 240;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(ratio, ratio);
+    ctx.clearRect(0, 0, width, height);
+    const left = 44, right = width - 38, top = 18, bottom = height - 30;
+    const losses = epochs.flatMap((e) => [e.train_loss, e.train_mse, e.val_loss, e.val_mae]).filter(Number.isFinite);
+    const maxLoss = Math.max(0.01, ...losses) * 1.08;
+    ctx.font = "11px system-ui";
+    ctx.strokeStyle = "#26343c";
+    ctx.fillStyle = "#8f9da4";
+    for (let i = 0; i <= 4; i += 1) {
+      const y = top + (bottom - top) * i / 4;
+      ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+      ctx.fillText((maxLoss * (1 - i / 4)).toFixed(2), 3, y + 4);
+      ctx.fillText(`${100 - i * 25}%`, right + 5, y + 4);
     }
-    if (route) {
-      const nodeIds = getRouteNodes(route, $('#start-place').value);
-      const path = nodeIds.map((id) => CAMPUS.nodes[id].position);
-      if (path.every(Boolean)) state.overlays.push(new google.maps.Polyline({ map: state.map, path, strokeColor: '#245b40', strokeOpacity: .96, strokeWeight: 8, zIndex: 10, clickable: false }));
-      for (let index = 0; index < nodeIds.length; index += 1) {
-        const id = nodeIds[index]; if (!CAMPUS.nodes[id].position) continue; const isFirst = index === 0; const isLast = index === nodeIds.length - 1;
-        const marker = new google.maps.Marker({ map: state.map, position: CAMPUS.nodes[id].position, title: CAMPUS.nodes[id].name, label: { text: isFirst ? '출발' : isLast ? '도착' : String(index), color: '#315f49', fontSize: '10px', fontWeight: '700' }, icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: isLast ? '#d98465' : '#fff', fillOpacity: 1, strokeColor: '#315f49', strokeWeight: 3 }, zIndex: 20 });
-        state.overlays.push(marker);
-      }
-    }
+    const drawSeries = (key, color, transform) => {
+      const values = epochs.map((item) => item[key]);
+      ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2.2;
+      let started = false;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) { started = false; return; }
+        const x = left + (right - left) * index / Math.max(1, epochs.length - 1);
+        const y = top + (bottom - top) * (1 - transform(value));
+        if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
+      });
+      ctx.stroke();
+    };
+    const trainKey = epochs.some((e) => Number.isFinite(e.train_mse)) ? "train_mse" : "train_loss";
+    const valKey = epochs.some((e) => Number.isFinite(e.val_mae)) ? "val_mae" : "val_loss";
+    drawSeries(trainKey, "#52bd88", (value) => value / maxLoss);
+    drawSeries(valKey, "#e7a95a", (value) => value / maxLoss);
+    drawSeries("accuracy", "#6da6ec", (value) => value > 1 ? value / 100 : value);
+    $("#train-legend").textContent = trainKey;
+    $("#val-legend").textContent = valKey;
+    document.querySelector(".chart-legend span:last-child").hidden = !epochs.some((e) => Number.isFinite(e.accuracy));
+    ctx.fillStyle = "#8f9da4";
+    ctx.fillText("1", left, height - 8);
+    ctx.fillText(String(epochs.length), right - 6, height - 8);
   }
-}
 
-function runSearch() {
-  const start = $('#start-place').value; const end = $('#end-place').value;
-  if (start === end) { showToast('출발지와 도착지를 다르게 선택해 주세요.'); return; }
-  const conditions = getConditions();
-  state.routes = enumerateRoutes(start, end, conditions);
-  state.routes.sort((a, b) => a.score - b.score);
-  state.selectedRouteId = state.routes[0]?.id ?? null;
-  renderRoutes();
-  if (!state.routes.length) showToast('현재 조건에 맞는 경로가 없습니다. 조건을 조정해 보세요.');
-  else showToast(`${state.routes.length}개의 이동 가능 경로를 찾았어요.`);
-}
-
-function showToast(message) {
-  const toast = $('#toast'); toast.textContent = message; toast.classList.add('show');
-  clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => toast.classList.remove('show'), 2500);
-}
-
-function openMapSettings() {
-  const dialog = $('#map-settings-dialog');
-  $('#api-key-input').value = localStorage.getItem('allwaysGoogleMapsApiKey') || '';
-  dialog.showModal();
-}
-
-function loadGoogleMap(apiKey) {
-  if (!apiKey) return;
-  if (window.google?.maps) { initializeGoogleMap(); return; }
-  window.initAllWaysGoogleMap = initializeGoogleMap;
-  const script = document.createElement('script');
-  script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&callback=initAllWaysGoogleMap&loading=async&v=weekly`;
-  script.async = true; script.defer = true;
-  script.onerror = () => showToast('Google 지도를 불러오지 못했어요. API 키와 브라우저 제한 설정을 확인해 주세요.');
-  document.head.appendChild(script);
-}
-
-function initializeGoogleMap() {
-  const mapCanvas = $('#map-canvas');
-  const schematic = $('#schematic-map');
-  if (!window.google?.maps || state.map) return;
-  const mapDiv = document.createElement('div'); mapDiv.id = 'google-map'; mapDiv.setAttribute('aria-label', 'Google 지도 위 숙명여대 접근성 경로');
-  mapDiv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;';
-  mapCanvas.insertBefore(mapDiv, schematic);
-  state.map = new google.maps.Map(mapDiv, {
-    center: CAMPUS.center,
-    zoom: 17,
-    minZoom: 16,
-    maxZoom: 20,
-    restriction: { latLngBounds: CAMPUS.bounds, strictBounds: true },
-    mapTypeControl: false,
-    streetViewControl: false,
-    fullscreenControl: false,
-    clickableIcons: false,
-    gestureHandling: 'greedy',
-    backgroundColor: '#f2f3ec',
-  });
-  state.usingGoogleMap = true;
-  schematic.style.display = 'none';
-  $('.campus-illustration').style.display = 'none';
-  $('#map-mode-label').textContent = '실제 지도';
-  $('#map-caption').textContent = '숙명여대 본캠퍼스 · Google 지도';
-  $('#map-attribution').textContent = '구간 폭·경사·장애물은 시연용 임의 데이터입니다.';
-  $('#recenter-map').addEventListener('click', () => state.map.setCenter(CAMPUS.center));
-  drawMapOverlays();
-  geocodeCampusNodes();
-  showToast('Google 지도를 연결했어요. 건물 위치를 확인하고 있어요.');
-}
-
-
-async function geocodeCampusNodes() {
-  try {
-    const { Geocoder } = await google.maps.importLibrary('geocoding');
-    const geocoder = new Geocoder();
-    const entries = Object.entries(CAMPUS.nodes);
-    await Promise.all(entries.map(async ([, node]) => {
-      const placeName = node.name.replace(/\s*[·].*?\(\d+\)/, '').replace(/\s*\(\d+\)/, '');
-      try {
-        const response = await geocoder.geocode({ address: `${placeName}, 숙명여자대학교, 서울특별시`, bounds: CAMPUS.bounds, region: 'kr' });
-        const candidate = response.results.find((result) => {
-          const point = result.geometry.location.toJSON();
-          return point.lat >= CAMPUS.bounds.south && point.lat <= CAMPUS.bounds.north && point.lng >= CAMPUS.bounds.west && point.lng <= CAMPUS.bounds.east;
-        });
-        if (candidate) node.position = candidate.geometry.location.toJSON();
-      } catch (error) {
-        console.warn(`장소 위치를 찾지 못했습니다: ${node.name}`, error);
-      }
+  async function loadMetrics(file) {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw);
+    const epochs = Array.isArray(parsed) ? parsed : parsed.epochs || parsed.hist;
+    if (!Array.isArray(epochs) || !epochs.length) throw new Error("epochs 배열이 들어 있는 JSON 파일을 선택해 주세요.");
+    const normalized = epochs.map((item, index) => ({
+      epoch: Number(item.epoch ?? index + 1),
+      train_loss: item.train_loss == null ? NaN : Number(item.train_loss),
+      train_mse: item.train_mse == null ? NaN : Number(item.train_mse),
+      val_loss: item.val_loss == null ? NaN : Number(item.val_loss),
+      val_mae: item.val_mae == null ? NaN : Number(item.val_mae),
+      accuracy: item.accuracy == null ? NaN : Number(item.accuracy),
     }));
-    drawMapOverlays();
-    showToast('학교 지도에서 확인된 건물 위치를 표시했어요. 경로 수치는 시연 데이터입니다.');
-  } catch (error) {
-    console.error('Google Geocoding API를 사용할 수 없습니다.', error);
-    showToast('건물 위치 조회 실패: Geocoding API 사용 설정을 확인해 주세요.');
+    if (!normalized.some((item) => Number.isFinite(item.train_loss) || Number.isFinite(item.train_mse) || Number.isFinite(item.val_loss) || Number.isFinite(item.val_mae) || Number.isFinite(item.accuracy))) {
+      throw new Error("각 epoch에 train_loss, train_mse, val_loss, val_mae, accuracy 중 하나 이상이 필요합니다.");
+    }
+    drawChart(normalized);
+    const valLoss = normalized.map((item) => Number.isFinite(item.val_loss) ? item.val_loss : item.val_mae).filter(Number.isFinite);
+    const accuracy = normalized.map((item) => item.accuracy).filter(Number.isFinite);
+    $("#metrics-label").textContent = file.name;
+    $("#metrics-summary-title").textContent = "IMPORTED TRAINING LOG";
+    $("#metric-count-label").textContent = "기록 epoch 수";
+    $("#metric-primary-label").textContent = "최저 검증 지표";
+    $("#metric-secondary-label").textContent = "최고 accuracy";
+    $("#epoch-count").textContent = normalized.length.toLocaleString("ko-KR");
+    $("#best-loss").textContent = valLoss.length ? Math.min(...valLoss).toFixed(4) : "—";
+    $("#best-accuracy").textContent = accuracy.length ? `${(Math.max(...accuracy) * (Math.max(...accuracy) <= 1 ? 100 : 1)).toFixed(1)}%` : "—";
+    $("#metrics-source").textContent = parsed.test?.mae != null
+      ? `시험 MAE ${Number(parsed.test.mae).toFixed(4)} · 선택한 JSON 결과`
+      : "선택한 JSON 파일의 학습 기록";
+    $("#metrics-error").textContent = "";
   }
-}
 
-function setPreset(name) {
-  document.querySelectorAll('.preset').forEach((button) => button.classList.toggle('active', button.dataset.preset === name));
-  if (!presets[name]) return;
-  $('#width-input').value = presets[name].width;
-  $('#slope-input').value = presets[name].slope;
-  $('#margin-input').value = presets[name].margin;
-  runSearch();
-}
+  function showExperiment(model) {
+    if (!model) return;
+    drawChart(model.history || []);
+    const metrics = model.metrics || {};
+    $("#metrics-label").textContent = `${model.key} · ${model.run_count}회 평균`;
+    $("#metrics-summary-title").textContent = "TEST SET SUMMARY";
+    $("#metric-count-label").textContent = "반복 실험 수";
+    $("#metric-primary-label").textContent = "시험 MAE";
+    $("#metric-secondary-label").textContent = "곡선 구간 MAE";
+    $("#epoch-count").textContent = `${model.run_count}회`;
+    $("#best-loss").textContent = Number.isFinite(metrics.mae) ? metrics.mae.toFixed(4) : "—";
+    $("#best-accuracy").textContent = Number.isFinite(metrics.mae_curve) ? metrics.mae_curve.toFixed(4) : "—";
+    $("#metrics-source").textContent = "공개 시뮬레이터 주행 데이터 · 시험셋 MAE";
+    $("#training-state").textContent = "저장 결과 연결됨";
+    $("#training-state").className = "badge green";
+    $("#metrics-error").textContent = "";
+  }
 
-function wireEvents() {
-  $('#find-route').addEventListener('click', runSearch);
-  $('#start-journey').addEventListener('click', advanceJourney);
-  $('#simulate-obstacle').addEventListener('click', simulateObstacle);
-  $('#request-help').addEventListener('click', () => showToast('도움 호출은 기획 시연입니다. 실제 연락처·위치 공유 연동은 아직 연결되지 않았어요.'));
-  $('#sort-select').addEventListener('change', renderRoutes);
-  $('#swap-places').addEventListener('click', () => { const a = $('#start-place').value; $('#start-place').value = $('#end-place').value; $('#end-place').value = a; runSearch(); });
-  $('#reset-profile').addEventListener('click', () => setPreset('wheelchair'));
-  document.querySelectorAll('.preset').forEach((button) => button.addEventListener('click', () => setPreset(button.dataset.preset)));
-  ['start-place', 'end-place', 'width-input', 'slope-input', 'margin-input', 'avoid-stairs', 'avoid-obstacles'].forEach((id) => {
-    const element = document.getElementById(id);
-    element.addEventListener('change', () => { if (id === 'width-input' || id === 'slope-input' || id === 'margin-input') document.querySelectorAll('.preset').forEach((button) => button.classList.toggle('active', button.dataset.preset === 'custom')); runSearch(); });
+  async function loadRepositoryExperiments() {
+    try {
+      const response = await fetch("/api/training/results", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "저장된 학습 결과를 불러오지 못했습니다.");
+      experimentModels = result.models || [];
+      const select = $("#model-select");
+      select.innerHTML = experimentModels.length
+        ? experimentModels.map((model, index) => `<option value="experiment:${index}">${escapeHtml(model.key)} · ${escapeHtml(model.name)} (${model.run_count}회)</option>`).join("")
+        : "<option>저장된 모델 결과가 없습니다</option>";
+      select.disabled = experimentModels.length === 0;
+      if (experimentModels.length) showExperiment(experimentModels[0]);
+      else throw new Error("표시할 학습 결과가 없습니다.");
+    } catch (error) {
+      $("#training-state").textContent = "Pi 서버 연결 필요";
+      $("#training-state").className = "badge amber";
+      $("#model-select").innerHTML = "<option>서버 결과를 불러올 수 없습니다</option>";
+      $("#model-select").disabled = true;
+      $("#metrics-error").textContent = error.message;
+    }
+  }
+
+  function initializeOfflinePreview() {
+    const now = Date.now() / 1000;
+    const demoRecords = [
+      { measured_at: now - 24, checkpoint: "출발", right_mm: 520, left_mm: 500, front_mm: 760, width_mm: 1120, slope_deg: 2.1, slope_percent: 3.7, slope_status: "통행 가능", passability: "passable" },
+      { measured_at: now - 18, checkpoint: "본관 앞", right_mm: 470, left_mm: 450, front_mm: 620, width_mm: 1020, slope_deg: 3.2, slope_percent: 5.6, slope_status: "통행 가능", passability: "passable" },
+      { measured_at: now - 12, checkpoint: "도서관 방향", right_mm: 430, left_mm: 390, front_mm: 520, width_mm: 920, slope_deg: 3.6, slope_percent: 6.3, slope_status: "통행 가능", passability: "caution" },
+      { measured_at: now - 7, checkpoint: "경사로 구간", right_mm: 390, left_mm: 400, front_mm: 230, width_mm: 890, slope_deg: 5.8, slope_percent: 10.1, slope_status: "경사 심함", passability: "blocked" },
+      { measured_at: now - 2, checkpoint: "도착", right_mm: 510, left_mm: null, front_mm: 700, width_mm: null, slope_deg: 1.4, slope_percent: 2.4, slope_status: "통행 가능", passability: "unknown" },
+    ];
+    const previewReading = { ...demoRecords[1], measured_at: now };
+    $("#demo-banner").hidden = false;
+    $("#system-dot").classList.remove("on");
+    $("#system-state").textContent = "오프라인 미리보기";
+    $("#camera-state").textContent = "카메라 미연결";
+    $("#camera-feed").removeAttribute("src");
+    $("#drive-feed").removeAttribute("src");
+    $("#camera-feed").hidden = true;
+    $("#drive-feed").hidden = true;
+    $("#camera-offline").textContent = "라즈베리파이 없이 화면 미리보기";
+    $("#camera-offline").hidden = false;
+    $("#drive-view").classList.add("demo-mode");
+    $("#drive-hint").textContent = "오프라인 미리보기 · 실제 조작 불가";
+    $("#arm-button").disabled = true;
+    $("#arm-button").textContent = "실제 연결 후 조작 가능";
+    $("#stop-button").disabled = true;
+    $("#manual-state").textContent = "미리보기 전용";
+    $("#manual-state").className = "badge amber";
+    $("#inspection-state").textContent = "시연용 샘플";
+    $("#inspection-state").className = "badge amber";
+    $("#inspection-start").disabled = true;
+    $("#inspection-stop").disabled = true;
+    $("#checkpoint-name").disabled = true;
+    $("#checkpoint-mark").disabled = true;
+    $("#download-report").disabled = true;
+    $("#dataset-start").disabled = true;
+    $("#dataset-stop").disabled = true;
+    $("#dataset-state").textContent = "오프라인 미리보기에서는 데이터가 저장되지 않습니다.";
+    $("#training-state").textContent = "저장 결과 대기";
+    $("#model-select").innerHTML = "<option value=\"\">Pi 서버 연결 또는 결과 JSON 불러오기</option>";
+    $("#model-select").disabled = true;
+    $("#metrics-source").textContent = "오프라인 미리보기에는 모델 결과 API가 연결되지 않습니다. 실제 Pi 서버에 접속하거나 결과 JSON 파일을 불러오세요.";
+    updateSensors({ connected: true, reading: previewReading }, true);
+    updateRoute(demoRecords);
+  }
+
+  tabs.forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
+  $("#arm-button").addEventListener("click", async () => {
+    if (armed) return stopAndDisarm();
+    try { await postJson("/api/control", { action: "arm" }); setManualState(true); }
+    catch (error) { $("#manual-error").textContent = error.message; }
   });
-  $('#open-map-settings').addEventListener('click', openMapSettings);
-  $('#open-map-settings-secondary').addEventListener('click', openMapSettings);
-  $('#save-map-key').addEventListener('click', () => {
-    const key = $('#api-key-input').value.trim();
-    if (!key) { showToast('API 키를 입력해 주세요.'); return; }
-    localStorage.setItem('allwaysGoogleMapsApiKey', key);
-    $('#map-settings-dialog').close();
-    if (state.map) { showToast('이미 지도가 연결되어 있어요. 새로고침하면 변경된 키가 적용돼요.'); return; }
-    loadGoogleMap(key);
+  $("#stop-button").addEventListener("click", stopAndDisarm);
+  $("#dataset-start").addEventListener("click", async () => {
+    try {
+      const trackId = $("#dataset-track").value.trim();
+      if (!trackId) throw new Error("트랙 이름을 입력해 주세요.");
+      setDatasetStatus(await postJson("/api/dataset/start", { track_id: trackId }));
+      $("#manual-error").textContent = "";
+    } catch (error) { $("#dataset-state").textContent = error.message; }
   });
-  $('#clear-map-key').addEventListener('click', () => { localStorage.removeItem('allwaysGoogleMapsApiKey'); $('#api-key-input').value = ''; $('#map-settings-dialog').close(); showToast('이 브라우저에 저장된 지도 키를 삭제했어요.'); });
-  $('#recenter-map').addEventListener('click', () => { if (!state.usingGoogleMap) showToast('숙명여대 캠퍼스를 중심으로 보고 있어요.'); });
-  $('#data-info').addEventListener('click', () => showToast('경로 폭·경사·장애물 값은 화면 시연을 위한 예시입니다. 로봇 실측 데이터가 아닙니다.'));
-  $('#show-route-list').addEventListener('click', () => $('#recommendations').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-}
+  $("#dataset-stop").addEventListener("click", async () => {
+    try { setDatasetStatus(await postJson("/api/dataset/stop", {})); }
+    catch (error) { $("#dataset-state").textContent = error.message; }
+  });
+  $("#drive-view").addEventListener("pointerdown", (event) => {
+    if (!armed) return;
+    event.preventDefault();
+    positionFromEvent(event);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    sendControl("press");
+    setManualState(true, true);
+  });
+  $("#drive-view").addEventListener("pointermove", (event) => {
+    if (!driving) return;
+    positionFromEvent(event);
+    const now = performance.now();
+    if (now - lastMoveAt > 80) { lastMoveAt = now; sendControl("move"); }
+  });
+  const releasePointer = () => {
+    if (!driving) return;
+    // Pointer release only refreshes the connection watchdog. The last command remains active.
+    sendControl("release");
+  };
+  $("#drive-view").addEventListener("pointerup", releasePointer);
+  $("#drive-view").addEventListener("pointercancel", releasePointer);
+  window.addEventListener("blur", releasePointer);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopAndDisarm(); });
+  setInterval(() => { if (driving) sendControl("move"); }, 250);
 
-initPlaces();
-wireEvents();
-runSearch();
-const savedKey = localStorage.getItem('allwaysGoogleMapsApiKey');
-if (savedKey) loadGoogleMap(savedKey);
-
+  $("#inspection-start").addEventListener("click", async () => {
+    try { await postJson("/api/inspection/start", {}); await refresh(); }
+    catch (error) { $("#inspection-state").textContent = error.message; }
+  });
+  $("#inspection-stop").addEventListener("click", async () => {
+    try { await postJson("/api/inspection/stop", {}); await refresh(); }
+    catch (error) { $("#inspection-state").textContent = error.message; }
+  });
+  $("#checkpoint-mark").addEventListener("click", async () => {
+    const checkpoint = $("#checkpoint-name").value.trim();
+    try { await postJson("/api/inspection/mark", { checkpoint }); $("#checkpoint-name").value = ""; }
+    catch (error) { $("#inspection-state").textContent = error.message; }
+  });
+  $("#download-report").addEventListener("click", () => { window.location.href = "/api/inspection.csv"; });
+  $("#metrics-file").addEventListener("change", async (event) => {
+    metricFiles = [...(event.target.files || [])];
+    const select = $("#model-select");
+    select.innerHTML = metricFiles.length
+      ? metricFiles.map((file, index) => `<option value="${index}">${escapeHtml(file.name)}</option>`).join("")
+      : "<option>결과 JSON을 추가해 주세요</option>";
+    select.disabled = metricFiles.length === 0;
+    if (metricFiles.length) {
+      try { await loadMetrics(metricFiles[0]); }
+      catch (error) { $("#metrics-error").textContent = error.message; }
+    }
+  });
+  $("#model-select").addEventListener("change", async (event) => {
+    if (event.target.value.startsWith("experiment:")) {
+      showExperiment(experimentModels[Number(event.target.value.split(":")[1])]);
+      return;
+    }
+    const file = metricFiles[Number(event.target.value)];
+    if (!file) return;
+    try { await loadMetrics(file); }
+    catch (error) { $("#metrics-error").textContent = error.message; }
+  });
+  $("#camera-feed").addEventListener("error", () => { $("#camera-offline").hidden = false; });
+  $("#camera-feed").addEventListener("load", () => { $("#camera-offline").hidden = true; });
+  $("#drive-feed").addEventListener("error", () => { $("#drive-hint").textContent = "GI 카메라 연결 대기"; });
+  function updateClock() { $("#clock").textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false }); }
+  updateClock();
+  setInterval(updateClock, 1000);
+  if (new URLSearchParams(window.location.search).get("demo") === "1") {
+    initializeOfflinePreview();
+  } else {
+    $("#camera-feed").src = $("#camera-feed").dataset.liveSrc;
+    $("#drive-feed").src = $("#drive-feed").dataset.liveSrc;
+    refresh();
+    loadRepositoryExperiments();
+    setInterval(refresh, 1000);
+  }
+})();
