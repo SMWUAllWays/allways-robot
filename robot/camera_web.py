@@ -326,6 +326,16 @@ class _CameraHandler(BaseHTTPRequestHandler):
                         payload.get("dataset"),
                         payload.get("epochs")
                     )
+            elif path == "/api/training/resume":
+                with _CONTROL_LOCK:
+                    if _CONTROL["armed"] or _CONTROL["driving"]:
+                        raise ValueError("수동 조작을 먼저 종료하세요.")
+                    if _dataset_payload()["active"]:
+                        raise ValueError("데이터 수집을 먼저 종료하세요.")
+                    result = dl_web.resume(
+                        payload.get("run"),
+                        payload.get("epochs")
+                    )
             elif path == "/api/training/stop":
                 result = dl_web.stop()
             elif path == "/api/control":
