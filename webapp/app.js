@@ -65,7 +65,7 @@
       const error = datasetStatus.last_error ? ` · ${datasetStatus.last_error}` : "";
       $("#dataset-state").textContent = `수집 종료 · ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}장 저장${error}`;
     } else {
-      $("#dataset-state").textContent = armed ? "수집 시작을 누르면 조작 중인 프레임만 저장합니다." : "수동 조작을 활성화한 뒤 수집을 시작하세요.";
+      $("#dataset-state").textContent = armed ? "트랙 이름을 입력한 뒤 수집을 시작하세요. 조작 중인 프레임만 저장합니다." : "수동 조작을 활성화한 뒤 트랙 이름을 입력하세요.";
     }
   }
 
@@ -418,6 +418,7 @@
   $("#dataset-start").addEventListener("click", async () => {
     try {
       const trackId = $("#dataset-track").value.trim();
+      if (!trackId) throw new Error("트랙 이름을 입력해 주세요.");
       setDatasetStatus(await postJson("/api/dataset/start", { track_id: trackId }));
       $("#manual-error").textContent = "";
     } catch (error) { $("#dataset-state").textContent = error.message; }

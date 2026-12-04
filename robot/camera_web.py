@@ -380,6 +380,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
             if not isinstance(track_id, str) or len(track_id.strip()) > 64:
                 raise ValueError("트랙 이름은 64자 이내로 입력해 주세요.")
             track_id = track_id.strip()
+            if not track_id:
+                raise ValueError("트랙 또는 주행 회차 이름을 입력해 주세요.")
             with _DATASET_LOCK:
                 if _DATASET["active"]:
                     raise ValueError("이미 데이터 수집 세션이 진행 중입니다.")
