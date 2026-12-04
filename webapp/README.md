@@ -24,7 +24,7 @@ git switch --track origin/feat/robot-ops-dashboard-pr
 
 ```bash
 sudo apt update
-sudo apt install -y python3-venv python3-numpy python3-opencv python3-picamera2 python3-gpiozero python3-rpi.gpio python3-lgpio
+sudo apt install -y python3-venv python3-numpy python3-opencv python3-picamera2 python3-gpiozero python3-rpi.gpio
 python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements-pi.txt
 sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
