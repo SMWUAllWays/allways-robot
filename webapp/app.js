@@ -41,12 +41,12 @@
   function setManualState(isArmed, isDriving = false) {
     armed = isArmed;
     driving = isDriving;
-    $("#manual-state").textContent = driving ? "주행 조작 중" : armed ? "조작 준비" : "조작 비활성";
+    $("#manual-state").textContent = driving ? "수동 주행 중" : armed ? "조작 준비" : "조작 비활성";
     $("#manual-state").className = `badge ${driving ? "red" : armed ? "green" : "muted"}`;
     $("#arm-button").textContent = armed ? "수동 조작 비활성화" : "수동 조작 활성화";
     $("#stop-button").disabled = !armed;
     $("#drive-view").classList.toggle("armed", armed);
-    $("#drive-hint").textContent = driving ? "누르는 동안 주행 · 놓으면 정지" : armed ? "화면을 누른 채 움직여 조작" : "수동 조작을 활성화해 주세요";
+    $("#drive-hint").textContent = driving ? "마지막 조향·속도 유지 · 즉시 정지 버튼으로 멈춤" : armed ? "화면을 눌러 주행을 시작하고 움직여 조작" : "수동 조작을 활성화해 주세요";
     updateDatasetControls();
   }
 
@@ -449,8 +449,8 @@
   });
   const releasePointer = () => {
     if (!driving) return;
+    // Pointer release only refreshes the connection watchdog. The last command remains active.
     sendControl("release");
-    setManualState(armed, false);
   };
   $("#drive-view").addEventListener("pointerup", releasePointer);
   $("#drive-view").addEventListener("pointercancel", releasePointer);

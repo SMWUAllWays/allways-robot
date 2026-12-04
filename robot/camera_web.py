@@ -345,7 +345,9 @@ class _CameraHandler(BaseHTTPRequestHandler):
                                 driving=(action == "press" or _CONTROL["driving"]),
                                 heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
             elif action == "release":
-                _CONTROL.update(driving=False, heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
+                # Releasing the browser pointer keeps the last manual drive command latched.
+                # Only an explicit stop or the lost-heartbeat watchdog disarms the robot.
+                _CONTROL.update(heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
             elif action == "stop":
                 _CONTROL.update(armed=False, driving=False, heartbeat=0.0, version=_CONTROL["version"] + 1)
             else:

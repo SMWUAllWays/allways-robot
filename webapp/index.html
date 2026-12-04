@@ -60,7 +60,7 @@
       </nav>
 
       <section class="tab-panel active" id="panel-manual" role="tabpanel">
-        <div class="panel-title"><div><p class="eyebrow">REMOTE DRIVE</p><h2>브라우저 수동 조작</h2><p>조작을 활성화한 뒤 화면을 누르고 움직여 방향과 속도를 제어합니다.</p></div><span class="badge muted" id="manual-state">조작 비활성</span></div>
+        <div class="panel-title"><div><p class="eyebrow">REMOTE DRIVE</p><h2>브라우저 수동 조작</h2><p>화면을 눌러 조향·속도를 정하고, 손을 놓아도 마지막 명령을 유지합니다. 정지 버튼을 눌러야 멈춥니다.</p></div><span class="badge muted" id="manual-state">조작 비활성</span></div>
         <div class="manual-layout">
           <div class="drive-view" id="drive-view">
             <img id="drive-feed" data-live-src="/camera/stream.mjpg" alt="마우스로 조작할 GI 주행 화면" draggable="false" />
@@ -92,9 +92,9 @@
       </section>
 
       <section class="tab-panel" id="panel-autonomy" role="tabpanel" hidden>
-        <div class="panel-title"><div><p class="eyebrow">AUTONOMOUS DRIVE</p><h2>자율주행 운행</h2><p>센서 안전 판정과 카메라 기반 주행 모델을 연결할 영역입니다.</p></div><span class="badge amber">운행 제어 연동 대기</span></div>
+        <div class="panel-title"><div><p class="eyebrow">AUTONOMOUS DRIVE</p><h2>자율주행 운행</h2><p>연결 후에는 학습 모델이 정지를 판단하거나 사람이 정지 명령을 내릴 때 멈추고, 그 외에는 주행을 이어갑니다.</p></div><span class="badge amber">운행 제어 연동 대기</span></div>
         <div class="autonomy-grid">
-          <article class="readiness-card"><p class="eyebrow">READINESS CHECK</p><h3>실행 준비 상태</h3><div class="readiness-row"><i class="ready" id="ready-sensors"></i><span><b>TCA9548A 센서</b><small id="ready-sensors-text">연결 상태 확인 중</small></span></div><div class="readiness-row"><i></i><span><b>AI 추론 모델</b><small>모델 로더와 카메라 추론 루프 없음</small></span></div><div class="readiness-row"><i></i><span><b>실제 모터 제어기</b><small>motor.py는 명령 계산기 · GI의 GPIO 제어는 별도</small></span></div><div class="readiness-row"><i></i><span><b>안전 정지 통합</b><small>센서 정지 판단과 자율주행 출력 연결 전</small></span></div><button class="disabled-action" disabled>자율주행 시작 · 연동 후 활성화</button></article>
+          <article class="readiness-card"><p class="eyebrow">READINESS CHECK</p><h3>실행 준비 상태</h3><div class="readiness-row"><i class="ready" id="ready-sensors"></i><span><b>TCA9548A 센서</b><small id="ready-sensors-text">연결 상태 확인 중</small></span></div><div class="readiness-row"><i></i><span><b>AI 추론 모델</b><small>모델 로더와 카메라 추론 루프 없음</small></span></div><div class="readiness-row"><i></i><span><b>실제 모터 제어기</b><small>motor.py는 명령 계산기 · GI의 GPIO 제어는 별도</small></span></div><div class="readiness-row"><i></i><span><b>정지 조건</b><small>모델의 정지 판정 또는 사람의 정지 명령 · 실행기 연결 전</small></span></div><button class="disabled-action" disabled>자율주행 시작 · 연동 후 활성화</button></article>
           <article class="safety-card-large"><div><p class="eyebrow">LIVE SAFETY ASSESSMENT</p><h3>현재 측정값 안전 판정</h3><p>기존 로봇 모듈의 기본 기준으로 표시합니다.</p></div><div class="assessment-list"><div><span>전방 장애물</span><b id="front-assessment">확인 대기</b><small>정지 기준 300 mm</small></div><div><span>좌우 통로 폭</span><b id="width-assessment">확인 대기</b><small id="width-detail">기준 거리 100 mm + 좌우 측정</small></div><div><span>경사도</span><b id="slope-assessment">확인 대기</b><small>허용 경사율 기본 8%</small></div></div><p class="small-note">판정 기준은 현재 코드의 기본값입니다. 휠체어 규격·센서 설치 방향에 맞춘 현장 보정 전에는 이동 허가로 사용하지 마세요.</p></article>
         </div>
       </section>
