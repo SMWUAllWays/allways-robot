@@ -510,3 +510,269 @@
     setInterval(refresh, 1000);
   }
 })();
+
+(() => {
+  const $ = id => document.getElementById(id);
+
+  async function request(path, payload) {
+    const response = await fetch(path, payload ? {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    } : {cache: "no-store"});
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function drawLoss(history) {
+    const canvas = $("dl-chart");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (!history.length) return;
+
+    const max = Math.max(
+      1,
+      ...history.map(x => x.train_loss),
+      ...history.map(x => x.val_loss)
+    );
+
+    function line(key, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      history.forEach((row, i) => {
+        const x = 30 + i * (w - 60) /
+                  Math.max(1, history.length - 1);
+        const y = h - 25 - row[key] / max * (h - 50);
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+
+      ctx.stroke();
+    }
+
+    line("train_loss", "#52bd88");
+    line("val_loss", "#ed9950");
+
+    ctx.fillStyle = "#52bd88";
+    ctx.fillText("Train Loss", 30, 15);
+
+    ctx.fillStyle = "#ed9950";
+    ctx.fillText("Valid Loss", 130, 15);
+  }
+
+  async function refreshTraining() {
+    try {
+      const s = await request("/api/training/status");
+      const select = $("dl-dataset");
+      const previous = select.value;
+
+      const options = s.datasets.map(d =>
+        new Option(`${d.id} (${d.count}장)`, d.id)
+      );
+
+      select.replaceChildren(...options);
+      if (s.datasets.some(d => d.id === previous)) {
+        select.value = previous;
+      }
+
+      $("dl-start").disabled = s.running;
+      $("dl-stop").disabled = !s.running;
+
+      $("dl-log").textContent = s.log || "학습 로그 대기 중";
+
+      const last = s.history[s.history.length - 1];
+
+      $("dl-progress").value = last
+        ? last.epoch / last.total * 100 : 0;
+
+      $("dl-status").textContent = s.running
+        ? "모델 학습 중"
+        : s.run
+          ? (s.exit_code === 0 ? "학습 완료" : "학습 종료")
+          : "학습 대기";
+
+      if (last) {
+        $("dl-status").textContent +=
+          ` · ${last.epoch}/${last.total}` +
+          ` · Train ${last.train_loss.toFixed(4)}` +
+          ` · Valid ${last.val_loss.toFixed(4)}`;
+      }
+
+      drawLoss(s.history);
+
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  }
+
+  $("dl-start").onclick = async () => {
+    try {
+      await request("/api/training/start", {
+        dataset: $("dl-dataset").value,
+        epochs: Number($("dl-epochs").value)
+      });
+
+      await refreshTraining();
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  };
+
+  $("dl-stop").onclick = async () => {
+    try {
+      await request("/api/training/stop", {});
+      await refreshTraining();
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  };
+
+  refreshTraining();
+  setInterval(refreshTraining, 2000);
+})();
+
+(() => {
+  const select = document.getElementById("dl-resume-run");
+  const button = document.getElementById("dl-resume");
+  const status = document.getElementById("dl-status");
+
+  async function refreshResumeRuns() {
+    try {
+      const response = await fetch("/api/training/status", {
+        cache: "no-store"
+      });
+
+      if (!response.ok) {
+        throw new Error("학습 상태 조회 실패");
+      }
+
+      const data = await response.json();
+      const runs = data.resumable_runs || [];
+      const previous = select.value;
+
+      select.replaceChildren(
+        new Option("이전 학습 선택", ""),
+        ...runs.map(run =>
+          new Option(
+            `${run.id} · ${run.epoch}/${run.total} Epoch`,
+            run.id
+          )
+        )
+      );
+
+      if (runs.some(run => run.id === previous)) {
+        select.value = previous;
+      }
+
+      button.disabled = data.running || !select.value;
+      select.disabled = data.running;
+
+    } catch (error) {
+      button.disabled = true;
+    }
+  }
+
+  select.addEventListener("change", refreshResumeRuns);
+
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+
+    try {
+      const response = await fetch("/api/training/resume", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          run: select.value,
+          epochs: Number(
+            document.getElementById("dl-epochs").value
+          )
+        })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error);
+      }
+
+      status.textContent = "이전 학습을 이어서 진행합니다.";
+
+    } catch (error) {
+      status.textContent = error.message;
+    }
+
+    await refreshResumeRuns();
+  });
+
+  refreshResumeRuns();
+  setInterval(refreshResumeRuns, 2000);
+})();
+
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const format = value =>
+    Number.isFinite(value) ? value.toFixed(2) : "—";
+
+  async function refreshDLResult() {
+    try {
+      const response = await fetch("/api/training/status", {
+        cache: "no-store"
+      });
+
+      if (!response.ok) return;
+
+      const data = await response.json();
+      const r = data.result;
+
+      $("dl-result-epoch").textContent = r?.epoch ?? "—";
+      $("dl-result-loss").textContent = format(r?.best_valid_loss);
+      $("dl-result-mae").textContent = format(r?.mae);
+      $("dl-result-mse").textContent = format(r?.mse);
+      $("dl-result-rmse").textContent = format(r?.rmse);
+      $("dl-result-r2").textContent = format(r?.r2);
+
+      $("dl-result-time").textContent = r
+        ? `${Math.floor(r.learning_time / 60)}분 ${r.learning_time % 60}초`
+        : "—";
+
+      $("dl-result-data").textContent = r
+        ? `훈련 ${r.train_count}장 · 검증 ${r.valid_count}장 · 테스트 ${r.test_count}장`
+        : "학습 완료 후 결과가 표시됩니다.";
+
+      const rows = (r?.predictions || []).map((p, i) => {
+        const row = document.createElement("tr");
+
+        [
+          i + 1,
+          format(p.actual),
+          format(p.predicted),
+          format(p.error)
+        ].forEach(value => {
+          const td = document.createElement("td");
+          td.textContent = value;
+          row.appendChild(td);
+        });
+
+        return row;
+      });
+
+      $("dl-predictions").replaceChildren(...rows);
+
+    } catch (error) {
+      console.error("학습 결과 조회 실패", error);
+    }
+  }
+
+  refreshDLResult();
+  setInterval(refreshDLResult, 3000);
+})();

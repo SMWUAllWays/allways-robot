@@ -54,9 +54,18 @@
 
       <nav class="tabs" role="tablist" aria-label="관제 기능">
         <button class="tab active" role="tab" aria-selected="true" data-tab="manual"><span>01</span> 수동 조작</button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="training"><span>02</span> AI 학습</button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="autonomy"><span>03</span> 자율주행</button>
-        <button class="tab" role="tab" aria-selected="false" data-tab="results"><span>04</span> 점검 결과</button>
+        
+<button class="tab" role="tab" aria-selected="false"
+        data-tab="learning">
+    <span>02</span> 모델 학습
+</button>
+<button class="tab" role="tab" aria-selected="false"
+        data-tab="training">
+    <span>03</span> AI 학습
+</button>
+
+        <button class="tab" role="tab" aria-selected="false" data-tab="autonomy"><span>04</span> 자율주행</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="results"><span>05</span> 점검 결과</button>
       </nav>
 
       <section class="tab-panel active" id="panel-manual" role="tabpanel">
@@ -77,8 +86,93 @@
         </div>
       </section>
 
-      <section class="tab-panel" id="panel-training" role="tabpanel" hidden>
-        <div class="panel-title"><div><p class="eyebrow">MODEL EVALUATION</p><h2>AI 모델 학습 결과</h2><p>저장된 모델 실험의 학습 곡선과 시험 지표를 비교합니다.</p></div><span class="badge amber" id="training-state">결과 확인 중</span></div>
+      
+<section class="tab-panel" id="panel-learning"
+         role="tabpanel" hidden>
+
+<div class="metric-card" style="margin-bottom:20px">
+  <h3>실제 주행 데이터 모델 학습</h3>
+  <p>수집한 주행 이미지로 NVIDIA CNN 모델을 학습합니다.</p>
+
+  <div class="training-tools">
+    <label>데이터셋</label>
+    <select id="dl-dataset"></select>
+
+    <label>Epoch</label>
+    <input id="dl-epochs" type="number"
+           min="1" max="300" value="30">
+
+    <button class="primary-button" id="dl-start">
+      모델 학습 시작
+    </button>
+
+    <button class="secondary-button" id="dl-stop">
+      학습 중단
+    </button>
+  </div>
+
+  
+<div class="training-tools">
+  <label for="dl-resume-run">이전 학습</label>
+  <select id="dl-resume-run">
+    <option value="">이전 학습 선택</option>
+  </select>
+  <button class="primary-button" id="dl-resume" disabled>
+    이어서 학습
+  </button>
+</div>
+<p class="small-note">
+  마지막으로 저장된 Epoch 다음부터 학습을 재개합니다.
+</p>
+<p id="dl-status">학습 대기</p>
+  <progress id="dl-progress" value="0"
+            max="100" style="width:100%"></progress>
+
+  <canvas id="dl-chart" width="800" height="240"
+          style="width:100%"></canvas>
+
+  
+<div class="metric-card" style="margin-top:20px">
+  <h3>AI 모델 학습 결과</h3>
+
+  <div class="result-summary">
+    <article><small>Epoch</small><b id="dl-result-epoch">—</b></article>
+    <article><small>최저 Valid Loss</small><b id="dl-result-loss">—</b></article>
+    <article><small>MAE</small><b id="dl-result-mae">—</b></article>
+    <article><small>MSE</small><b id="dl-result-mse">—</b></article>
+    <article><small>RMSE</small><b id="dl-result-rmse">—</b></article>
+    <article><small>R² Score</small><b id="dl-result-r2">—</b></article>
+    <article><small>학습 시간</small><b id="dl-result-time">—</b></article>
+  </div>
+
+  <p id="dl-result-data">학습 완료 후 결과가 표시됩니다.</p>
+
+  <h3>실제 조향값과 예측 조향값 비교</h3>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>번호</th>
+          <th>실제 조향값</th>
+          <th>예측 조향값</th>
+          <th>절대 오차</th>
+        </tr>
+      </thead>
+      <tbody id="dl-predictions"></tbody>
+    </table>
+  </div>
+</div>
+<pre id="dl-log"
+       style="white-space:pre-wrap;max-height:220px;overflow:auto">
+학습 로그 대기 중
+  </pre>
+</div>
+
+        
+</section>
+
+<section class="tab-panel" id="panel-training" role="tabpanel" hidden><div class="panel-title"><div><p class="eyebrow">MODEL EVALUATION</p><h2>AI 모델 학습 결과</h2><p>저장된 모델 실험의 학습 곡선과 시험 지표를 비교합니다.</p></div><span class="badge amber" id="training-state">결과 확인 중</span></div>
         <div class="notice"><b>데이터 범위</b><span id="training-note">저장소에 포함된 사전 학습 실험 결과를 불러옵니다. 공개 시뮬레이터 주행 데이터 기반이며 캠퍼스 실측 학습이나 웹앱에서의 새 학습 실행 결과는 아닙니다.</span></div>
         <div class="training-tools">
           <label class="model-select-label" for="model-select">비교 모델</label><select id="model-select" disabled><option>결과 불러오는 중</option></select>
