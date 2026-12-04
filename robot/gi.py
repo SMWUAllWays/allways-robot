@@ -215,9 +215,9 @@ import numpy as np          # 이미지 배열 생성(OpenCV 에서 사용) 라�
 import cv2 as cv            # 영상처리(OpenCV) 라이브러리
 import pickle               # python 객체 저장/읽기 라이브러리
 try:
-    from robot.camera_web import get_remote_control_state, publish_frame, start_camera_web_server
+    from robot.camera_web import get_remote_control_state, publish_frame, record_training_sample, start_camera_web_server
 except ModuleNotFoundError:
-    from camera_web import get_remote_control_state, publish_frame, start_camera_web_server
+    from camera_web import get_remote_control_state, publish_frame, record_training_sample, start_camera_web_server
 import RPi.GPIO as GPIO     # Raspberry Pi 헤터핀 제어 라이브러리
 import NEOPIXEL as nx       # NeoPixel 제어 라이브러리
 # Constant ----------------------------------------------------------------------------------
@@ -479,6 +479,7 @@ def main():
         cv.rectangle(viewWin,(80+212,7),(80+426,7+25),BLUE,-1)
         cv.putText(viewWin,saveFile[-14:],(80+212+8,7+18),cv.FONT_HERSHEY_COMPLEX_SMALL,1,CYAN)
         #------------------------------------------------------------------------------------
+        record_training_sample(frame, g, mL, mR, mouseX, mouseY)
         publish_frame(viewWin)
         cv.imshow('Out', viewWin)           # 이미지를 LCD에 표시합니다.
         #------------------------------------------------------------------------------------

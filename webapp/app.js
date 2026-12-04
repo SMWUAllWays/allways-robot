@@ -11,6 +11,7 @@
   let lastRecords = [];
   let metricFiles = [];
   let experimentModels = [];
+  let datasetStatus = { active: false, session_id: null, sample_count: 0 };
 
   function setTab(name) {
     tabs.forEach((tab) => {
@@ -46,6 +47,31 @@
     $("#stop-button").disabled = !armed;
     $("#drive-view").classList.toggle("armed", armed);
     $("#drive-hint").textContent = driving ? "누르는 동안 주행 · 놓으면 정지" : armed ? "화면을 누른 채 움직여 조작" : "수동 조작을 활성화해 주세요";
+    updateDatasetControls();
+  }
+
+  function updateDatasetControls() {
+    const start = $("#dataset-start");
+    if (!start) return;
+    start.disabled = !armed || datasetStatus.active;
+    $("#dataset-stop").disabled = !datasetStatus.active;
+    const download = $("#dataset-download");
+    const hasClosedSession = Boolean(datasetStatus.session_id && !datasetStatus.active);
+    download.hidden = !hasClosedSession;
+    if (hasClosedSession) download.href = `/api/datasets/${encodeURIComponent(datasetStatus.session_id)}.zip`;
+    if (datasetStatus.active) {
+      $("#dataset-state").textContent = `수집 중 · 주행 프레임 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}장 · 최대 5장/초`;
+    } else if (datasetStatus.session_id) {
+      const error = datasetStatus.last_error ? ` · ${datasetStatus.last_error}` : "";
+      $("#dataset-state").textContent = `수집 종료 · ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}장 저장${error}`;
+    } else {
+      $("#dataset-state").textContent = armed ? "수집 시작을 누르면 조작 중인 프레임만 저장합니다." : "수동 조작을 활성화한 뒤 수집을 시작하세요.";
+    }
+  }
+
+  function setDatasetStatus(status) {
+    datasetStatus = status || { active: false, session_id: null, sample_count: 0 };
+    updateDatasetControls();
   }
 
   function positionFromEvent(event) {
@@ -71,6 +97,11 @@
 
   async function stopAndDisarm() {
     driving = false;
+    if (datasetStatus.active) {
+      try { setDatasetStatus(await postJson("/api/dataset/stop", {})); } catch (error) {
+        $("#dataset-state").textContent = error.message;
+      }
+    }
     try { await postJson("/api/control", { action: "stop" }); } catch (error) {
       $("#manual-error").textContent = error.message;
     }
@@ -201,6 +232,7 @@
       $("#camera-state").textContent = status.camera === "ready" ? "실시간 수신" : "GI 화면 대기";
       updateSensors(status.sensors);
       if (status.control) setManualState(status.control.armed, status.control.driving);
+      setDatasetStatus(status.dataset);
       inspectionActive = Boolean(status.inspection?.active);
       $("#inspection-state").textContent = inspectionActive ? "점검 기록 중" : status.inspection?.sample_count ? "기록 완료" : "기록 대기";
       $("#inspection-state").className = `badge ${inspectionActive ? "green" : "muted"}`;
@@ -369,6 +401,9 @@
     $("#checkpoint-name").disabled = true;
     $("#checkpoint-mark").disabled = true;
     $("#download-report").disabled = true;
+    $("#dataset-start").disabled = true;
+    $("#dataset-stop").disabled = true;
+    $("#dataset-state").textContent = "오프라인 미리보기에서는 데이터가 저장되지 않습니다.";
     updateSensors({ connected: true, reading: previewReading }, true);
     updateRoute(demoRecords);
   }
@@ -380,6 +415,17 @@
     catch (error) { $("#manual-error").textContent = error.message; }
   });
   $("#stop-button").addEventListener("click", stopAndDisarm);
+  $("#dataset-start").addEventListener("click", async () => {
+    try {
+      const trackId = $("#dataset-track").value.trim();
+      setDatasetStatus(await postJson("/api/dataset/start", { track_id: trackId }));
+      $("#manual-error").textContent = "";
+    } catch (error) { $("#dataset-state").textContent = error.message; }
+  });
+  $("#dataset-stop").addEventListener("click", async () => {
+    try { setDatasetStatus(await postJson("/api/dataset/stop", {})); }
+    catch (error) { $("#dataset-state").textContent = error.message; }
+  });
   $("#drive-view").addEventListener("pointerdown", (event) => {
     if (!armed) return;
     event.preventDefault();

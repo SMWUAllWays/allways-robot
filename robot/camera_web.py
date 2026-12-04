@@ -6,9 +6,14 @@ import csv
 import io
 import json
 import math
+import re
+import shutil
 import threading
+import tempfile
 import time
+import uuid
 import zipfile
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -35,6 +40,14 @@ _STATUS = {"connected": False, "error": "센서 연결 대기", "reading": None}
 _INSPECTION_LOCK = threading.Lock()
 _INSPECTION = {"active": False, "checkpoint": "", "started_at": None, "records": []}
 _MAX_INSPECTION_RECORDS = 10000
+_DATASET_ROOT = _WEB_ROOT.parent / "data" / "training_sessions"
+_DATASET_LOCK = threading.Lock()
+_DATASET = {"active": False, "session_id": None, "track_id": "", "started_at": None,
+            "sample_count": 0, "last_error": None, "last_sample_at": 0.0}
+_DATASET_CSV = None
+_DATASET_WRITER = None
+_DATASET_INTERVAL = 0.2
+_MAX_DATASET_SAMPLES = 10000
 
 
 def publish_frame(frame) -> None:
@@ -59,6 +72,97 @@ def get_remote_control_state():
             _CONTROL["driving"] = False
             _CONTROL["version"] += 1
         return dict(_CONTROL)
+
+
+def _finish_dataset_locked():
+    global _DATASET_CSV, _DATASET_WRITER
+    if _DATASET_CSV is not None:
+        session_dir = _DATASET_ROOT / _DATASET["session_id"]
+        _DATASET_CSV.flush()
+        _DATASET_CSV.close()
+        manifest = {
+            "session_id": _DATASET["session_id"],
+            "track_id": _DATASET["track_id"],
+            "started_at": _DATASET["started_at"],
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "sample_count": _DATASET["sample_count"],
+            "status": "complete",
+            "format_version": 1,
+            "label_units": {"steering_normalized": "-1..1", "steering_deg": "degree", "motor_pwm": "-100..100"},
+        }
+        (session_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        _DATASET_CSV = None
+        _DATASET_WRITER = None
+    _DATASET.update(active=False, last_sample_at=0.0)
+
+
+def _dataset_payload():
+    with _DATASET_LOCK:
+        return {key: value for key, value in _DATASET.items() if key != "last_sample_at"}
+
+
+def record_training_sample(frame, steering_deg, left_pwm, right_pwm, pointer_x, pointer_y):
+    """Save a labeled camera frame while an explicit dataset session is driving."""
+    global _DATASET_CSV, _DATASET_WRITER
+    with _CONTROL_LOCK:
+        control = dict(_CONTROL)
+    with _STATUS_LOCK:
+        reading = dict(_STATUS["reading"] or {})
+    with _INSPECTION_LOCK:
+        checkpoint = _INSPECTION["checkpoint"] if _INSPECTION["active"] else ""
+    with _DATASET_LOCK:
+        if not _DATASET["active"]:
+            return
+        if not control["armed"]:
+            _finish_dataset_locked()
+            return
+        if not control["driving"] or time.monotonic() - _DATASET["last_sample_at"] < _DATASET_INTERVAL:
+            return
+        if _DATASET["sample_count"] >= _MAX_DATASET_SAMPLES:
+            _DATASET["last_error"] = "세션당 저장 한도에 도달해 수집을 종료했습니다."
+            _finish_dataset_locked()
+            return
+
+        index = _DATASET["sample_count"] + 1
+        session_dir = _DATASET_ROOT / _DATASET["session_id"]
+        image_name = f"frame_{index:06d}.jpg"
+        try:
+            bgr_frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            ok, encoded = cv2.imencode(".jpg", bgr_frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            if not ok:
+                _DATASET["last_error"] = "카메라 프레임을 이미지로 저장하지 못했습니다."
+                return
+            (session_dir / image_name).write_bytes(encoded.tobytes())
+            _DATASET_WRITER.writerow({
+                "image": image_name,
+                "timestamp": time.time(),
+                "session_id": _DATASET["session_id"],
+                "track_id": _DATASET["track_id"],
+                "checkpoint": checkpoint,
+                "sensor_measured_at": reading.get("measured_at"),
+                "steering_deg": steering_deg,
+                "steering_normalized": max(-1.0, min(1.0, steering_deg / 99.0)),
+                "pointer_x": pointer_x,
+                "pointer_y": pointer_y,
+                "left_motor_pwm": left_pwm,
+                "right_motor_pwm": right_pwm,
+                "right_mm": reading.get("right_mm"),
+                "left_mm": reading.get("left_mm"),
+                "front_mm": reading.get("front_mm"),
+                "slope_deg": reading.get("slope_deg"),
+                "slope_percent": reading.get("slope_percent"),
+                "passability": reading.get("passability"),
+            })
+            _DATASET_CSV.flush()
+            _DATASET.update(sample_count=index, last_sample_at=time.monotonic(), last_error=None)
+        except OSError as exc:
+            _DATASET.update(active=False, last_error=f"Pi에 데이터를 저장하지 못해 수집을 멈췄습니다: {exc}", last_sample_at=0.0)
+            try:
+                _DATASET_CSV.close()
+            except OSError:
+                pass
+            _DATASET_CSV = None
+            _DATASET_WRITER = None
 
 
 def _sensor_worker():
@@ -164,7 +268,7 @@ def _status_payload():
             "max_samples": _MAX_INSPECTION_RECORDS,
         }
     return {"camera": camera_state, "sensors": sensor_status, "control": control,
-            "inspection": inspection}
+            "inspection": inspection, "dataset": _dataset_payload()}
 
 
 class _CameraHandler(BaseHTTPRequestHandler):
@@ -183,6 +287,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
             self._inspection_csv()
         elif path == "/api/training/results":
             self._training_results()
+        elif path.startswith("/api/datasets/") and path.endswith(".zip"):
+            self._dataset_zip(path)
         else:
             self._serve_file(path)
 
@@ -198,12 +304,16 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 result = self._control(payload)
             elif path.startswith("/api/inspection/"):
                 result = self._inspection(path.rsplit("/", 1)[-1], payload)
+            elif path in ("/api/dataset/start", "/api/dataset/stop"):
+                result = self._dataset_action(path.rsplit("/", 1)[-1], payload)
             else:
                 self._json(404, {"error": "요청 주소를 찾을 수 없습니다."})
                 return
             self._json(200, result)
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             self._json(400, {"error": str(exc)})
+        except OSError as exc:
+            self._json(500, {"error": f"Pi 저장 공간에 기록하지 못했습니다: {exc}"})
 
     def _read_json(self):
         if self.headers.get_content_type() != "application/json":
@@ -258,6 +368,72 @@ class _CameraHandler(BaseHTTPRequestHandler):
             else:
                 raise ValueError("지원하지 않는 점검 요청입니다.")
             return {"active": _INSPECTION["active"], "sample_count": len(_INSPECTION["records"])}
+
+    def _dataset_action(self, action, payload):
+        global _DATASET_CSV, _DATASET_WRITER
+        if action == "start":
+            with _CONTROL_LOCK:
+                armed = _CONTROL["armed"]
+            if not armed:
+                raise ValueError("주행 데이터를 모으려면 먼저 수동 조작을 활성화해 주세요.")
+            track_id = payload.get("track_id", "")
+            if not isinstance(track_id, str) or len(track_id.strip()) > 64:
+                raise ValueError("트랙 이름은 64자 이내로 입력해 주세요.")
+            track_id = track_id.strip()
+            with _DATASET_LOCK:
+                if _DATASET["active"]:
+                    raise ValueError("이미 데이터 수집 세션이 진행 중입니다.")
+                session_id = uuid.uuid4().hex
+                session_dir = _DATASET_ROOT / session_id
+                session_dir.mkdir(parents=True, exist_ok=False)
+                _DATASET_CSV = (session_dir / "labels.csv").open("w", newline="", encoding="utf-8")
+                fields = ["image", "timestamp", "session_id", "track_id", "steering_deg", "steering_normalized",
+                          "checkpoint", "sensor_measured_at", "pointer_x", "pointer_y", "left_motor_pwm", "right_motor_pwm",
+                          "right_mm", "left_mm", "front_mm", "slope_deg", "slope_percent", "passability"]
+                _DATASET_WRITER = csv.DictWriter(_DATASET_CSV, fieldnames=fields)
+                _DATASET_WRITER.writeheader()
+                started_at = datetime.now(timezone.utc).isoformat()
+                _DATASET.update(active=True, session_id=session_id, track_id=track_id,
+                                started_at=started_at, sample_count=0, last_error=None, last_sample_at=0.0)
+                (session_dir / "manifest.json").write_text(json.dumps({
+                    "session_id": session_id, "track_id": track_id, "started_at": started_at,
+                    "status": "recording", "format_version": 1,
+                    "capture": "camera frames sampled at up to 5 Hz while web manual driving is active",
+                }, ensure_ascii=False, indent=2), encoding="utf-8")
+        elif action == "stop":
+            with _DATASET_LOCK:
+                _finish_dataset_locked()
+        else:
+            raise ValueError("지원하지 않는 데이터 수집 요청입니다.")
+        return _dataset_payload()
+
+    def _dataset_zip(self, requested_path):
+        match = re.fullmatch(r"/api/datasets/([0-9a-f]{32})\.zip", requested_path)
+        if not match:
+            self._json(400, {"error": "데이터 세션 ID가 올바르지 않습니다."})
+            return
+        session_id = match.group(1)
+        with _DATASET_LOCK:
+            if _DATASET["active"] and _DATASET["session_id"] == session_id:
+                self._json(409, {"error": "수집을 종료한 뒤 다운로드해 주세요."})
+                return
+        session_dir = _DATASET_ROOT / session_id
+        if not session_dir.is_dir():
+            self._json(404, {"error": "데이터 세션을 찾을 수 없습니다."})
+            return
+        with tempfile.TemporaryFile() as output:
+            with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for item in session_dir.iterdir():
+                    if item.is_file() and (item.name in {"labels.csv", "manifest.json"} or item.suffix == ".jpg"):
+                        archive.write(item, arcname=item.name)
+            size = output.tell()
+            output.seek(0)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="training-session-{session_id}.zip"')
+            self.send_header("Content-Length", str(size))
+            self.end_headers()
+            shutil.copyfileobj(output, self.wfile, length=1024 * 1024)
 
     def _inspection_csv(self):
         with _INSPECTION_LOCK:
