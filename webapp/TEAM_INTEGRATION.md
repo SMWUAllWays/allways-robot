@@ -26,7 +26,11 @@
 
 ZIP에는 `frame_*.jpg`, `dl_compatible/P####__+/-각도.png`, `labels.csv`, `manifest.json`이 들어갑니다. JPG는 원본 카메라 프레임이며, PNG는 기존 GI와 같은 200×66 YUV·가우시안 블러 이미지로 `dl_compatible/` 폴더에 저장됩니다. PNG 파일명에도 기존 방식대로 조향각이 들어갑니다. CSV 열은 `image`, `legacy_image`, `timestamp`, `session_id`, `track_id`, `steering_deg`, `steering_normalized`, `checkpoint`, `sensor_measured_at`, `pointer_x`, `pointer_y`, `left_motor_pwm`, `right_motor_pwm`, `right_mm`, `left_mm`, `front_mm`, `slope_deg`, `slope_percent`, `passability`입니다. `steering_normalized`는 -1(좌)~+1(우), PWM은 -100~+100입니다. 이미지는 수동 주행 중 약 0.2초 간격으로 수집됩니다.
 
-저장소의 `robot/gi.py` 주석은 기존 `dl.py` 학습이 200×66 전처리 이미지와 `P0001__-45.png`처럼 파일명에 들어간 조향각을 사용한다고 설명합니다. 새 수집 ZIP의 `dl_compatible/`는 그 방식을 이어 쓸 수 있게 만들었습니다. 다만 `dl.py` 본문은 현재 저장소에 없으므로 담당자가 실제 로더의 폴더·파일명 파싱을 확인해야 합니다. ZIP의 공개 Furi `train_compare.py`는 Udacity `driving_log.csv`/`IMG` 형식이므로 별도 변환이 필요합니다.
+라즈베리파이에서 확인한 `/home/pi/aicar/dl.py`와 `/home/pi/Documents/aicarSC/dl.py`는 동일한 파일입니다. 이 스크립트는 카메라를 열지 않고 저장된 이미지 파일을 학습·평가합니다. 이미지 목록은 `./<imageDir>/*__?[0-9][0-9].png` 패턴으로 찾습니다. 웹앱이 만드는 `P####__+/-NN.png` 형식은 이 패턴에 맞고, 이미지도 GI에서 사용하는 200×66 전처리 이미지를 저장합니다.
+
+웹앱 수집 ZIP은 `dl_compatible/` 아래에 학습용 PNG를 넣고, 세션 루트에 원본 JPG·`labels.csv`·`manifest.json`을 둡니다. 기존 `dl.py`로 학습할 때는 ZIP을 Pi의 `~/aicar/<학습폴더>/`에 풀어 PNG를 그 폴더 바로 아래에 둔 뒤, `cd ~/aicar`에서 `python3 dl.py <학습폴더>`로 실행합니다. 예를 들어 폴더 이름을 `webtrack01`로 정하면 `~/aicar/webtrack01/P0001__+12.png` 형태입니다. 원본 JPG와 CSV는 기존 로더가 직접 읽지는 않지만, 전체 프레임과 센서·주행 라벨을 보관하는 보조 자료입니다. 현재 웹앱은 세션 데이터를 `allways-robot-dashboard/data/training_sessions/<session_id>/`에도 저장하고 ZIP으로 내려받게 하며, 이 데이터를 `~/aicar/`로 자동 복사하지는 않습니다.
+
+`ar.py`는 `~/aicar/<학습폴더>/` 안에서 `_<학습폴더>_*.pt` 모델을 찾고, 있으면 `_<학습폴더>_track.pickle`로 주행 화면 영역을 설정합니다. 이 pickle은 웹앱 ZIP에 포함되지 않습니다. 기존 GI에서 같은 학습 폴더를 지정해 저장한 트랙 설정을 함께 사용하면 됩니다. pickle이 없으면 `ar.py`는 이를 알리고 기본 화면 영역으로 계속 실행합니다. 웹앱과 `dl.py`는 데이터 수집·오프라인 학습 단계이고, 실시간 추론·모터 제어는 `ar.py` 실행 단계입니다. ZIP의 공개 Furi `train_compare.py`는 Udacity `driving_log.csv`/`IMG` 형식이므로 별도 변환이 필요합니다.
 
 ### 정지 학습 데이터의 현재 공백
 
