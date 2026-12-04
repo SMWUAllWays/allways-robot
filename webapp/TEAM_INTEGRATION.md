@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 실시간 카메라 | GI 합성 화면을 Pi 웹 서버의 MJPEG로 표시 | 별도 카메라 프로세스 실행 |
 | 수동 조작 | 화면 좌표로 GI의 조향·속도를 제어. 포인터를 놓으면 마지막 명령을 유지. 즉시 정지/비활성화로 정지 | 네트워크가 끊긴 상태에서의 원격 정지 보장 |
-| 주행 데이터 수집 | 수집 버튼을 켜면 수동 주행 프레임과 조향·모터·센서값을 최대 5 Hz로 ZIP 저장 | 영상 파일 녹화, 자율주행 데이터 수집 |
+| 주행 데이터 수집 | 수집 버튼을 켜면 수동 주행 카메라 이미지와 조향·모터·센서 라벨을 최대 5 Hz로 ZIP 저장. 원본 JPG와 기존 GI 학습 입력에 맞춘 전처리 PNG를 함께 저장 | 동영상 파일 녹화, 자율주행 데이터 수집 |
 | 학습 지표 | 저장소 ZIP의 A–E 기존 실험 결과 또는 업로드한 결과 JSON을 그래프로 표시 | 웹앱에서 학습 실행, 체크포인트 배포·활성화 |
 | 자율주행 | 센서 준비 상태와 기본 안전 판정 표시 | 실제 모델 추론, 모터 제어, 자율주행 시작/정지 |
 | 점검 결과 | 수동 세션의 센서 샘플, 수동 구간 메모, 통과/주의/미달 표시, CSV 다운로드 | 실제 지도·좌표 궤적, 자동 장애물 분류, 자율주행 세션과 자동 연동 |
@@ -24,7 +24,9 @@
 5. 학습 담당자는 트랙/회차가 섞이지 않게 `track_id` 또는 `session_id` 단위로 train/validation/test를 분리하고 모델 후보를 학습·평가합니다.
 6. 결과 JSON을 웹앱 `AI 모델 학습 결과` 탭에서 열어 곡선과 시험 지표를 비교합니다. 이 단계는 시각화이며 모델을 로봇에 배포하지 않습니다.
 
-ZIP에는 `frame_*.jpg`, `labels.csv`, `manifest.json`이 들어갑니다. CSV 열은 `image`, `timestamp`, `session_id`, `track_id`, `steering_deg`, `steering_normalized`, `checkpoint`, `sensor_measured_at`, `pointer_x`, `pointer_y`, `left_motor_pwm`, `right_motor_pwm`, `right_mm`, `left_mm`, `front_mm`, `slope_deg`, `slope_percent`, `passability`입니다. `steering_normalized`는 -1(좌)~+1(우), PWM은 -100~+100입니다. 프레임은 수동 주행이 활성화된 동안 약 0.2초 간격으로 수집됩니다.
+ZIP에는 `frame_*.jpg`, `dl_compatible/P####__+/-각도.png`, `labels.csv`, `manifest.json`이 들어갑니다. JPG는 원본 카메라 프레임이며, PNG는 기존 GI와 같은 200×66 YUV·가우시안 블러 이미지로 `dl_compatible/` 폴더에 저장됩니다. PNG 파일명에도 기존 방식대로 조향각이 들어갑니다. CSV 열은 `image`, `legacy_image`, `timestamp`, `session_id`, `track_id`, `steering_deg`, `steering_normalized`, `checkpoint`, `sensor_measured_at`, `pointer_x`, `pointer_y`, `left_motor_pwm`, `right_motor_pwm`, `right_mm`, `left_mm`, `front_mm`, `slope_deg`, `slope_percent`, `passability`입니다. `steering_normalized`는 -1(좌)~+1(우), PWM은 -100~+100입니다. 이미지는 수동 주행 중 약 0.2초 간격으로 수집됩니다.
+
+저장소의 `robot/gi.py` 주석은 기존 `dl.py` 학습이 200×66 전처리 이미지와 `P0001__-45.png`처럼 파일명에 들어간 조향각을 사용한다고 설명합니다. 새 수집 ZIP의 `dl_compatible/`는 그 방식을 이어 쓸 수 있게 만들었습니다. 다만 `dl.py` 본문은 현재 저장소에 없으므로 담당자가 실제 로더의 폴더·파일명 파싱을 확인해야 합니다. ZIP의 공개 Furi `train_compare.py`는 Udacity `driving_log.csv`/`IMG` 형식이므로 별도 변환이 필요합니다.
 
 ### 정지 학습 데이터의 현재 공백
 

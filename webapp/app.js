@@ -60,12 +60,12 @@
     download.hidden = !hasClosedSession;
     if (hasClosedSession) download.href = `/api/datasets/${encodeURIComponent(datasetStatus.session_id)}.zip`;
     if (datasetStatus.active) {
-      $("#dataset-state").textContent = `수집 중 · 주행 프레임 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}장 · 최대 5장/초`;
+      $("#dataset-state").textContent = `수집 중 · 학습 샘플 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}세트 · 최대 5세트/초`;
     } else if (datasetStatus.session_id) {
       const error = datasetStatus.last_error ? ` · ${datasetStatus.last_error}` : "";
-      $("#dataset-state").textContent = `수집 종료 · ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}장 저장${error}`;
+      $("#dataset-state").textContent = `수집 종료 · 학습 샘플 ${Number(datasetStatus.sample_count || 0).toLocaleString("ko-KR")}세트 저장${error}`;
     } else {
-      $("#dataset-state").textContent = armed ? "트랙 이름을 입력한 뒤 수집을 시작하세요. 조작 중인 프레임만 저장합니다." : "수동 조작을 활성화한 뒤 트랙 이름을 입력하세요.";
+      $("#dataset-state").textContent = armed ? "트랙 이름을 입력하세요. 원본·GI 학습 이미지와 조향·센서 라벨을 함께 저장합니다." : "수동 조작을 활성화한 뒤 트랙 이름을 입력하세요.";
     }
   }
 

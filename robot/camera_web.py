@@ -88,6 +88,10 @@ def _finish_dataset_locked():
             "sample_count": _DATASET["sample_count"],
             "status": "complete",
             "format_version": 1,
+            "image_formats": {
+                "image": "full RGB camera frame saved as JPEG",
+                "legacy_image": "GI 200x66 YUV, Gaussian-blurred crop; P####__+/-angle.png filename label",
+            },
             "label_units": {"steering_normalized": "-1..1", "steering_deg": "degree", "motor_pwm": "-100..100"},
         }
         (session_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -101,8 +105,8 @@ def _dataset_payload():
         return {key: value for key, value in _DATASET.items() if key != "last_sample_at"}
 
 
-def record_training_sample(frame, steering_deg, left_pwm, right_pwm, pointer_x, pointer_y):
-    """Save a labeled camera frame while an explicit dataset session is driving."""
+def record_training_sample(frame, steering_deg, left_pwm, right_pwm, pointer_x, pointer_y, training_image):
+    """Save full camera frames and the legacy GI training crop with steering labels."""
     global _DATASET_CSV, _DATASET_WRITER
     with _CONTROL_LOCK:
         control = dict(_CONTROL)
@@ -126,15 +130,24 @@ def record_training_sample(frame, steering_deg, left_pwm, right_pwm, pointer_x, 
         index = _DATASET["sample_count"] + 1
         session_dir = _DATASET_ROOT / _DATASET["session_id"]
         image_name = f"frame_{index:06d}.jpg"
+        sign = "+" if steering_deg >= 0 else "-"
+        legacy_name = f"P{index:04d}__{sign}{abs(int(steering_deg)):02d}.png"
+        legacy_relative_path = Path("dl_compatible") / legacy_name
         try:
             bgr_frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
             ok, encoded = cv2.imencode(".jpg", bgr_frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
             if not ok:
                 _DATASET["last_error"] = "카메라 프레임을 이미지로 저장하지 못했습니다."
                 return
+            crop_ok, crop_encoded = cv2.imencode(".png", training_image)
+            if not crop_ok:
+                _DATASET["last_error"] = "GI 학습용 전처리 이미지를 저장하지 못했습니다."
+                return
             (session_dir / image_name).write_bytes(encoded.tobytes())
+            (session_dir / legacy_relative_path).write_bytes(crop_encoded.tobytes())
             _DATASET_WRITER.writerow({
                 "image": image_name,
+                "legacy_image": legacy_relative_path.as_posix(),
                 "timestamp": time.time(),
                 "session_id": _DATASET["session_id"],
                 "track_id": _DATASET["track_id"],
@@ -391,7 +404,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 session_dir = _DATASET_ROOT / session_id
                 session_dir.mkdir(parents=True, exist_ok=False)
                 _DATASET_CSV = (session_dir / "labels.csv").open("w", newline="", encoding="utf-8")
-                fields = ["image", "timestamp", "session_id", "track_id", "steering_deg", "steering_normalized",
+                (session_dir / "dl_compatible").mkdir()
+                fields = ["image", "legacy_image", "timestamp", "session_id", "track_id", "steering_deg", "steering_normalized",
                           "checkpoint", "sensor_measured_at", "pointer_x", "pointer_y", "left_motor_pwm", "right_motor_pwm",
                           "right_mm", "left_mm", "front_mm", "slope_deg", "slope_percent", "passability"]
                 _DATASET_WRITER = csv.DictWriter(_DATASET_CSV, fieldnames=fields)
@@ -403,6 +417,10 @@ class _CameraHandler(BaseHTTPRequestHandler):
                     "session_id": session_id, "track_id": track_id, "started_at": started_at,
                     "status": "recording", "format_version": 1,
                     "capture": "camera frames sampled at up to 5 Hz while web manual driving is active",
+                    "image_formats": {
+                        "image": "full RGB camera frame saved as JPEG",
+                        "legacy_image": "GI 200x66 YUV, Gaussian-blurred crop; P####__+/-angle.png filename label",
+                    },
                 }, ensure_ascii=False, indent=2), encoding="utf-8")
         elif action == "stop":
             with _DATASET_LOCK:
@@ -427,9 +445,9 @@ class _CameraHandler(BaseHTTPRequestHandler):
             return
         with tempfile.TemporaryFile() as output:
             with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                for item in session_dir.iterdir():
-                    if item.is_file() and (item.name in {"labels.csv", "manifest.json"} or item.suffix == ".jpg"):
-                        archive.write(item, arcname=item.name)
+                for item in session_dir.rglob("*"):
+                    if item.is_file() and (item.name in {"labels.csv", "manifest.json"} or item.suffix.lower() in {".jpg", ".png"}):
+                        archive.write(item, arcname=item.relative_to(session_dir).as_posix())
             size = output.tell()
             output.seek(0)
             self.send_response(200)

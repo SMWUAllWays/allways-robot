@@ -531,7 +531,7 @@ def main():
         cv.rectangle(viewWin,(80+212,7),(80+426,7+25),BLUE,-1)
         cv.putText(viewWin,saveFile[-14:],(80+212+8,7+18),cv.FONT_HERSHEY_COMPLEX_SMALL,1,CYAN)
         #------------------------------------------------------------------------------------
-        record_training_sample(frame, g, mL, mR, mouseX, mouseY)
+        record_training_sample(frame, g, mL, mR, mouseX, mouseY, roadImg)
         publish_frame(viewWin)
         if not HEADLESS:
             cv.imshow('Out', viewWin)       # 로컬 LCD에 표시합니다.
