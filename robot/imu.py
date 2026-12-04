@@ -1,4 +1,6 @@
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import Enum
 from math import atan2, degrees, hypot, tan, radians, isfinite

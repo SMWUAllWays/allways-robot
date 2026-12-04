@@ -137,7 +137,7 @@
       ["right-value", "left-value", "front-value", "slope-value"].forEach((id) => { $(`#${id}`).textContent = "—"; });
       $("#sensor-footnote").textContent = sensorState?.error || "센서값을 받을 수 없습니다.";
       $("#ready-sensors").className = "";
-      $("#ready-sensors-text").textContent = "센서 연결 필요";
+      $("#ready-sensors-text").textContent = sensorState?.error ? "센서 처리 오류" : "센서값 수신 대기";
       ["front-assessment", "width-assessment", "slope-assessment"].forEach((id) => setAssessment($(`#${id}`), "unknown"));
       return;
     }

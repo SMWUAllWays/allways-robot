@@ -506,7 +506,10 @@ class _CameraHandler(BaseHTTPRequestHandler):
             history = []
             for index in range(max_epoch):
                 row = {"epoch": index + 1}
-                for source, target in (("train_mse", "train_mse"), ("val_mae", "val_mae")):
+                for source, target in (("train_loss", "train_loss"),
+                                      ("train_mse", "train_mse"),
+                                      ("val_loss", "val_loss"),
+                                      ("val_mae", "val_mae")):
                     values = [run["history"][index].get(source) for run in runs
                               if index < len(run["history"])]
                     values = [float(value) for value in values
