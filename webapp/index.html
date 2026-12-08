@@ -111,14 +111,59 @@
     </button>
   </div>
 
-  <p id="dl-status">학습 대기</p>
+  
+<div class="training-tools">
+  <label for="dl-resume-run">이전 학습</label>
+  <select id="dl-resume-run">
+    <option value="">이전 학습 선택</option>
+  </select>
+  <button class="primary-button" id="dl-resume" disabled>
+    이어서 학습
+  </button>
+</div>
+<p class="small-note">
+  마지막으로 저장된 Epoch 다음부터 학습을 재개합니다.
+</p>
+<p id="dl-status">학습 대기</p>
   <progress id="dl-progress" value="0"
             max="100" style="width:100%"></progress>
 
   <canvas id="dl-chart" width="800" height="240"
           style="width:100%"></canvas>
 
-  <pre id="dl-log"
+  
+<div class="metric-card" style="margin-top:20px">
+  <h3>AI 모델 학습 결과</h3>
+
+  <div class="result-summary">
+    <article><small>Epoch</small><b id="dl-result-epoch">—</b></article>
+    <article><small>최저 Valid Loss</small><b id="dl-result-loss">—</b></article>
+    <article><small>MAE</small><b id="dl-result-mae">—</b></article>
+    <article><small>MSE</small><b id="dl-result-mse">—</b></article>
+    <article><small>RMSE</small><b id="dl-result-rmse">—</b></article>
+    <article><small>R² Score</small><b id="dl-result-r2">—</b></article>
+    <article><small>학습 시간</small><b id="dl-result-time">—</b></article>
+  </div>
+
+  <p id="dl-result-data">학습 완료 후 결과가 표시됩니다.</p>
+
+  <h3>실제 조향값과 예측 조향값 비교</h3>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>번호</th>
+          <th>실제 조향값</th>
+          <th>예측 조향값</th>
+          <th>절대 오차</th>
+        </tr>
+      </thead>
+      <tbody id="dl-predictions"></tbody>
+    </table>
+  </div>
+</div>
+<pre id="dl-log"
        style="white-space:pre-wrap;max-height:220px;overflow:auto">
 학습 로그 대기 중
   </pre>

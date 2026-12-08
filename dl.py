@@ -1098,7 +1098,32 @@ def learnProc():
   avg_train_losses = []
   avg_valid_losses = []
 
-  for epoch in range(1, EPOCHS + 1):
+  resume_path = f'./{imageDir}/_{imageDir}_resume.pt'
+  start_epoch = 1
+
+  if os.path.exists(resume_path):
+      checkpoint = torch.load(resume_path, map_location=device)
+
+      model.load_state_dict(checkpoint['model'])
+      optimizer.load_state_dict(checkpoint['optimizer'])
+
+      avg_train_losses = checkpoint['train_losses']
+      avg_valid_losses = checkpoint['valid_losses']
+
+      early_stopping.counter = checkpoint['counter']
+      early_stopping.best_score = checkpoint['best_score']
+      early_stopping.val_loss_min = checkpoint['val_loss_min']
+      early_stopping.early_stop = checkpoint['early_stop']
+
+      start_epoch = checkpoint['epoch'] + 1
+      epCount = checkpoint['epoch']
+
+      print(f'Resuming training from epoch {start_epoch}', flush=True)
+
+      if early_stopping.early_stop:
+          start_epoch = EPOCHS + 1
+
+  for epoch in range(start_epoch, EPOCHS + 1):
       # 학습
       epCount = epoch    # 대시보드에 학습회수 표시
 
@@ -1144,6 +1169,23 @@ def learnProc():
 
       early_stopping(valid_loss, model)
 
+      checkpoint = {
+          'epoch': epoch,
+          'model': model.state_dict(),
+          'optimizer': optimizer.state_dict(),
+          'train_losses': avg_train_losses,
+          'valid_losses': avg_valid_losses,
+          'counter': early_stopping.counter,
+          'best_score': early_stopping.best_score,
+          'val_loss_min': early_stopping.val_loss_min,
+          'early_stop': early_stopping.early_stop
+      }
+
+      torch.save(checkpoint, resume_path + '.tmp')
+      os.replace(resume_path + '.tmp', resume_path)
+
+      print(f'Checkpoint saved: epoch {epoch}', flush=True)
+
       if early_stopping.early_stop:
           print("Early stopping")
           break
@@ -1152,6 +1194,90 @@ def learnProc():
   timeLearn = int(endLearn - startLearn)   # 학습 소요 시간
   return {'loss':avg_train_losses, 'val_loss':avg_valid_losses}
 # 결과 확인 ---------------------------------------------------------------------------------
+
+def saveWebResult():
+    import json
+
+    result = {
+        "epoch": int(epCount),
+        "learning_rate": float(LEARN_RATE),
+        "learning_time": int(timeLearn),
+        "train_count": len(x_train_Image),
+        "valid_count": len(x_valid_Image),
+        "test_count": len(x_test_Image),
+        "train_loss": float(history["loss"][-1]),
+        "valid_loss": float(history["val_loss"][-1]),
+        "best_train_loss": float(min(history["loss"])),
+        "best_valid_loss": float(min(history["val_loss"])),
+        "mse": None,
+        "mae": None,
+        "rmse": None,
+        "r2": None,
+        "predictions": []
+    }
+
+    if AUG_MODE:
+        images = x_test_Image_Result_AUG
+        labels = y_test_Angle_Result_AUG
+    else:
+        images = x_test_Image
+        labels = y_test_Angle
+
+    if len(images):
+        dataset = CustomDataset(images, labels)
+        loader = DataLoader(dataset, batch_size=len(images))
+
+        model = NvidiaModel().to(device)
+        model.load_state_dict(torch.load(
+            f'./{imageDir}/_{imageDir}_model_check.pt',
+            map_location=device
+        ))
+        model.eval()
+
+        actual = []
+        predicted = []
+
+        with torch.no_grad():
+            for data, target in loader:
+                output = model(data.to(device))
+
+                actual.extend(
+                    target.cpu().numpy().reshape(-1).tolist()
+                )
+                predicted.extend(
+                    output.cpu().numpy().reshape(-1).tolist()
+                )
+
+        errors = np.asarray(actual) - np.asarray(predicted)
+
+        result["test_count"] = len(actual)
+        result["mse"] = float(np.mean(errors ** 2))
+        result["mae"] = float(np.mean(np.abs(errors)))
+        result["rmse"] = float(np.sqrt(result["mse"]))
+
+        if len(actual) >= 2 and np.var(actual) > 0:
+            result["r2"] = float(r2_score(actual, predicted))
+
+        result["predictions"] = [
+            {
+                "actual": float(a),
+                "predicted": float(b),
+                "error": float(abs(a - b))
+            }
+            for a, b in zip(actual, predicted)
+        ]
+
+    path = f'./{imageDir}/result.json'
+
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2,
+                  allow_nan=False)
+
+    os.replace(path + ".tmp", path)
+
+    print("학습 결과 JSON 저장 완료:", path, flush=True)
+
+
 def resultShow():
     '''
     학습이 종료되면 학습 손실 값과 평가 손실 값 변화 과정이 딕셔너리 데이터 형태로 반환되며
@@ -1324,6 +1450,8 @@ if __name__ == '__main__':
                     raise ValueError("Epoch는 1~300 사이여야 합니다.")
             augment_del()                       # SD 카드에 남아 있는 AUgmentation 이미지를 삭제합니다.
             fileList = fileNameExt(glob.glob(f'{dataDir}/*__?[0-9][0-9].png')) # 검사 조건에 만족하는 파일 리스트 생성
+            fileList.sort()
+            random.seed(42)
             random.shuffle(fileList)            # 읽은 파일을 셔플 (deBug 필요시 주석처리)
             fileSep()                           # 그룹별 파일 분류
 
@@ -1336,7 +1464,9 @@ if __name__ == '__main__':
                 print('\n')
             
                 history = learnProc()                  # 학습 시작
-                if os.environ.get("DL_HEADLESS") != "1":
+                if os.environ.get("DL_HEADLESS") == "1":
+                    saveWebResult()
+                else:
                     resultShow()                           # 대시보드에 학습 결과 표시 
 
             w = [EPOCHS, LEARN_RATE, VT_RATE, AUG_SHIFT, AUG_ANGLE, EVT]
