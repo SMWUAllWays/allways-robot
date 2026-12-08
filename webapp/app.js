@@ -827,7 +827,11 @@
       await request("/api/autonomous/start", {
         model: $("auto-model").value,
         speed: Number($("auto-speed").value),
-        owner
+        owner,
+        detour: $("auto-detour").checked,
+        cm_per_sec: Number($("auto-cmps").value),
+        deg_per_sec: Number($("auto-dps").value),
+        stop_front_mm: Number($("auto-front").value)
       });
 
       ownsDrive = true;
@@ -869,6 +873,17 @@
 
       $("auto-model").disabled = state.active;
       $("auto-speed").disabled = state.active;
+      ["auto-detour", "auto-cmps", "auto-dps", "auto-front"].forEach(id => { $(id).disabled = state.active; });
+      const nav = state.nav;
+      $("auto-nav").hidden = !nav;
+      if (nav) {
+        $("nav-phase").textContent = nav.phase || "-";
+        $("nav-edge").textContent = nav.edge || "-";
+        $("nav-route").textContent = (nav.route || []).join(" → ") || "-";
+        $("nav-trace").textContent = (nav.trace || []).join(" → ") || "-";
+        $("nav-blocked").textContent = (nav.blocked || []).map(b => `${b.from}→${b.to} (${b.reason})`).join(", ") || "없음";
+        $("nav-events").replaceChildren(...(nav.events || []).slice(-6).map(e => { const li = document.createElement("li"); li.textContent = e; return li; }));
+      }
 
     } catch (error) {
       ownsDrive = false;

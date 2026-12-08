@@ -8,6 +8,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+from robot.detour import DetourConfig, DetourDriver, Phase
+
 # ar.py 와 같은 값 ------------------------------------------------------------------
 ANGLE_GAIN = 0.8                 # ar.py ANGLE_GAIN
 # 전방 센서 커버가 센서를 가려서 항상 약 30mm 로 읽히는 동안은 꺼 둔다 (2026-12-08).
@@ -177,6 +179,8 @@ STATE = {
     "speed": 35,
     "window": list(DEFAULT_WINDOW),
     "hold_until": 0.0,
+    "detour": False,
+    "nav": None,
     "prediction": None,
     "reason": "주행 대기",
     "heartbeat": 0.0
@@ -184,15 +188,21 @@ STATE = {
 
 MODEL = None
 OWNER = None
+NAV = None          # 막힌 길 우회를 켜면 DetourDriver
 
 
 def status():
     with LOCK:
-        return dict(STATE)
+        out = dict(STATE)
+        out["nav"] = NAV.status() if NAV is not None else None
+        return out
 
 
-def start(model_id, speed, owner):
-    global MODEL, OWNER
+DETOUR_FIELDS = ("cm_per_sec", "deg_per_sec", "stop_front_mm", "min_width_mm", "max_slope_deg", "turn_speed")
+
+
+def start(model_id, speed, owner, detour=False, **calibration):
+    global MODEL, OWNER, NAV
 
     with LOCK:
         if STATE["active"]:
@@ -208,6 +218,18 @@ def start(model_id, speed, owner):
         OWNER = owner
         window = load_window(Path(dict((m["id"], m["path"]) for m in available_models())[model_id]).parent)
 
+        NAV = None
+        if detour:
+            cfg = DetourConfig(drive_speed=speed, angle_gain=ANGLE_GAIN)
+            for key in DETOUR_FIELDS:
+                value = calibration.get(key)
+                if value is None:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+                    raise ValueError(f"{key} 값이 올바르지 않습니다.")
+                setattr(cfg, key, type(getattr(cfg, key))(value))
+            NAV = DetourDriver(start="S", goal="G", config=cfg)
+
         STATE.update(
             active=True,
             model_id=model_id,
@@ -216,7 +238,8 @@ def start(model_id, speed, owner):
             heartbeat=time.monotonic(),
             window=list(window),
             hold_until=0.0,
-            reason="자율주행 중"
+            detour=bool(detour),
+            reason="자율주행 중 · 막힌 길 우회" if detour else "자율주행 중"
         )
 
         return status()
@@ -249,6 +272,8 @@ def drive(frame, sensor):
             return 0, 0
 
         now = time.monotonic()
+        if NAV is not None:
+            return _drive_detour(frame, sensor, now)
         if FRONT_STOP_ENABLED:
             reading = (sensor or {}).get("reading") or {}
             front = reading.get("front_mm")
@@ -279,3 +304,30 @@ def drive(frame, sensor):
         except Exception as exc:
             stop(str(exc))
             return 0, 0
+
+
+def _drive_detour(frame, sensor, now):
+    """막힌 길 우회 모드 (LOCK 을 잡은 상태에서 호출)."""
+    reading = None
+    if (sensor or {}).get("connected"):
+        reading = dict((sensor or {}).get("reading") or {})
+        measured_at = reading.get("measured_at")
+        if isinstance(measured_at, (int, float)):
+            reading["age"] = time.time() - measured_at
+    image = road_image(frame, STATE["window"])
+
+    def ai_angle():
+        prediction = predict_steering(MODEL, image)
+        STATE["prediction"] = prediction
+        return prediction
+
+    try:
+        left, right = NAV.step(now, reading, ai_angle)
+    except Exception as exc:
+        stop(str(exc))
+        return 0, 0
+    STATE["reason"] = f"우회 주행 · {NAV.phase.value}"
+    if NAV.phase in (Phase.DONE, Phase.FAILED):
+        stop("목적지 도착" if NAV.phase == Phase.DONE else "갈 수 있는 길이 없음")
+        return 0, 0
+    return left, right

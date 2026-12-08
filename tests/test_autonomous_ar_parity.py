@@ -89,3 +89,27 @@ def test_obstacle_pauses_then_resumes_when_enabled(trained_folder, monkeypatch):
     monkeypatch.setattr(autonomous.time, "monotonic", lambda: t + 1.5)
     autonomous.heartbeat("y" * 20)
     assert autonomous.drive(frame, _sensor(front=900)) != (0, 0)
+
+
+def test_web_detour_mode_records_blocked_edge_and_replans(trained_folder, monkeypatch):
+    """웹 자율주행에서 '막힌 길 우회'를 켜면 계단에서 되돌아가 다른 길로 간다."""
+    from robot.detour import Phase
+    clock = [1000.0]
+    monkeypatch.setattr(autonomous.time, "monotonic", lambda: clock[0])
+    autonomous.start("mat8", 35, "d" * 20, detour=True, cm_per_sec=10, deg_per_sec=90, stop_front_mm=200)
+    frame = np.zeros((480, 640, 3), np.uint8)
+    nav = autonomous.NAV
+    for _ in range(4000):
+        front = 900
+        if nav.phase == Phase.DRIVE and (nav.edge.a, nav.edge.b) == ("S", "LR"):
+            if nav.progress * 10 >= 27:
+                front = 150                      # 계단
+        autonomous.heartbeat("d" * 20)
+        autonomous.drive(frame, _sensor(front=front))
+        clock[0] += 0.05
+        if not autonomous.status()["active"]:
+            break
+    st = autonomous.status()
+    assert st["reason"] == "목적지 도착"
+    assert [(b["from"], b["to"]) for b in st["nav"]["blocked"]] == [("S", "LR")]
+    assert st["nav"]["trace"][:3] == ["S", "S", "LL"] and st["nav"]["trace"][-1] == "G"

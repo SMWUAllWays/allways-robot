@@ -204,6 +204,14 @@
   <input id="auto-speed" type="number"
          min="20" max="60" value="35">
 
+  <label class="detour-toggle"><input id="auto-detour" type="checkbox"> 막힌 길 우회 (천 지도 S → G)</label>
+  <label for="auto-cmps">주행 cm/초</label>
+  <input id="auto-cmps" type="number" min="2" max="60" step="0.5" value="10">
+  <label for="auto-dps">회전 도/초</label>
+  <input id="auto-dps" type="number" min="20" max="360" step="5" value="90">
+  <label for="auto-front">정지 거리 mm</label>
+  <input id="auto-front" type="number" min="60" max="600" step="10" value="200">
+
   <button class="primary-button" id="auto-start" disabled>
     자율주행 시작
   </button>
@@ -215,6 +223,14 @@
 
 <p id="auto-status">주행 대기</p>
 <p>예측 조향값 <b id="auto-prediction">—</b></p>
+<div class="auto-nav" id="auto-nav" hidden>
+  <div><span>현재 단계</span><b id="nav-phase">-</b></div>
+  <div><span>현재 길</span><b id="nav-edge">-</b></div>
+  <div><span>계획 경로</span><b id="nav-route">-</b></div>
+  <div><span>지나온 길</span><b id="nav-trace">-</b></div>
+  <div><span>막힌 길</span><b id="nav-blocked">없음</b></div>
+  <ul id="nav-events"></ul>
+</div>
 </article>
           <article class="safety-card-large"><div><p class="eyebrow">LIVE SAFETY ASSESSMENT</p><h3>현재 측정값 안전 판정</h3><p>기존 로봇 모듈의 기본 기준으로 표시합니다.</p></div><div class="assessment-list"><div><span>전방 장애물</span><b id="front-assessment">확인 대기</b><small>정지 기준 300 mm</small></div><div><span>좌우 통로 폭</span><b id="width-assessment">확인 대기</b><small id="width-detail">기준 거리 100 mm + 좌우 측정</small></div><div><span>경사도</span><b id="slope-assessment">확인 대기</b><small>허용 경사율 기본 8%</small></div></div><p class="small-note">판정 기준은 현재 코드의 기본값입니다. 휠체어 규격·센서 설치 방향에 맞춘 현장 보정 전에는 이동 허가로 사용하지 마세요.</p></article>
         </div>
