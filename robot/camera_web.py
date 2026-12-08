@@ -1,7 +1,7 @@
 """Web dashboard, GI MJPEG stream, sensor telemetry, and guarded GI controls."""
 
 from __future__ import annotations
-from robot import dl_web
+from robot import dl_web, autonomous
 
 import csv
 import io
@@ -223,6 +223,14 @@ def _sensor_worker():
             retry_at = time.monotonic() + 5
 
 
+def get_sensor_snapshot():
+    with _STATUS_LOCK:
+        return {
+            "connected": _STATUS["connected"],
+            "reading": dict(_STATUS["reading"] or {})
+        }
+
+
 def _assess_reading(reading):
     from robot.safety import check_obstacle
     from robot.width import PassageStatus, evaluate_passage
@@ -292,6 +300,10 @@ class _CameraHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/camera/stream.mjpg":
             self._stream_frames()
+        elif path == "/api/autonomous/status":
+            self._json(200, autonomous.status())
+        elif path == "/api/autonomous/models":
+            self._json(200, {"models": autonomous.available_models()})
         elif path == "/api/status":
             self._json(200, _status_payload())
         elif path == "/api/inspection.json":
@@ -316,8 +328,28 @@ class _CameraHandler(BaseHTTPRequestHandler):
             return
         try:
             payload = self._read_json()
-            if path == "/api/training/start":
+            if path == "/api/autonomous/start":
                 with _CONTROL_LOCK:
+                    if _CONTROL["armed"] or _CONTROL["driving"]:
+                        raise ValueError("수동 조작을 종료하세요.")
+                    if dl_web.busy():
+                        raise ValueError("모델 학습을 종료하세요.")
+                    if _dataset_payload()["active"]:
+                        raise ValueError("데이터 수집을 종료하세요.")
+                    result = autonomous.start(
+                        payload.get("model"),
+                        payload.get("speed"),
+                        payload.get("owner")
+                    )
+            elif path == "/api/autonomous/heartbeat":
+                autonomous.heartbeat(payload.get("owner"))
+                result = autonomous.status()
+            elif path == "/api/autonomous/stop":
+                result = autonomous.stop("사용자 정지")
+            elif path == "/api/training/start":
+                with _CONTROL_LOCK:
+                    if autonomous.status()["active"]:
+                        raise ValueError("자율주행을 먼저 종료하세요.")
                     if _CONTROL["armed"] or _CONTROL["driving"]:
                         raise ValueError("수동 조작을 먼저 종료하세요.")
                     if _dataset_payload()["active"]:
@@ -328,6 +360,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                     )
             elif path == "/api/training/resume":
                 with _CONTROL_LOCK:
+                    if autonomous.status()["active"]:
+                        raise ValueError("자율주행을 먼저 종료하세요.")
                     if _CONTROL["armed"] or _CONTROL["driving"]:
                         raise ValueError("수동 조작을 먼저 종료하세요.")
                     if _dataset_payload()["active"]:
@@ -371,6 +405,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
         action = payload.get("action")
         with _CONTROL_LOCK:
             if action == "arm":
+                if autonomous.status()["active"]:
+                    raise ValueError("자율주행을 먼저 종료하세요.")
                 if dl_web.busy():
                     raise ValueError("모델 학습 중에는 주행할 수 없습니다.")
                 _CONTROL.update(armed=True, driving=False, heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
@@ -389,6 +425,7 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 # Only an explicit stop or the lost-heartbeat watchdog disarms the robot.
                 _CONTROL.update(heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
             elif action == "stop":
+                autonomous.stop("사용자 정지")
                 _CONTROL.update(armed=False, driving=False, heartbeat=0.0, version=_CONTROL["version"] + 1)
             else:
                 raise ValueError("지원하지 않는 조작 요청입니다.")

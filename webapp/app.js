@@ -776,3 +776,110 @@
   refreshDLResult();
   setInterval(refreshDLResult, 3000);
 })();
+
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const owner = Array.from(
+    crypto.getRandomValues(new Uint8Array(16)),
+    x => x.toString(16).padStart(2, "0")
+  ).join("");
+
+  let ownsDrive = false;
+
+  async function request(path, payload) {
+    const response = await fetch(path, payload ? {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    } : {cache: "no-store"});
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error);
+    }
+
+    return data;
+  }
+
+  async function refreshModels() {
+    const data = await request("/api/autonomous/models");
+    const select = $("auto-model");
+    const previous = select.value;
+
+    select.replaceChildren(
+      ...data.models.map(model =>
+        new Option(model.id, model.id)
+      )
+    );
+
+    if (data.models.some(model => model.id === previous)) {
+      select.value = previous;
+    }
+  }
+
+  $("auto-start").onclick = async () => {
+    $("auto-start").disabled = true;
+
+    try {
+      await request("/api/autonomous/start", {
+        model: $("auto-model").value,
+        speed: Number($("auto-speed").value),
+        owner
+      });
+
+      ownsDrive = true;
+
+    } catch (error) {
+      $("auto-status").textContent = error.message;
+    }
+  };
+
+  $("auto-stop").onclick = async () => {
+    ownsDrive = false;
+
+    try {
+      await request("/api/autonomous/stop", {});
+    } catch (error) {
+      $("auto-status").textContent = error.message;
+    }
+  };
+
+  async function refreshStatus() {
+    try {
+      if (ownsDrive) {
+        await request("/api/autonomous/heartbeat", {owner});
+      }
+
+      const state = await request("/api/autonomous/status");
+
+      if (!state.active) ownsDrive = false;
+
+      $("auto-status").textContent = state.reason;
+
+      $("auto-prediction").textContent =
+        Number.isFinite(state.prediction)
+          ? state.prediction.toFixed(2)
+          : "—";
+
+      $("auto-start").disabled =
+        state.active || !$("auto-model").value;
+
+      $("auto-model").disabled = state.active;
+      $("auto-speed").disabled = state.active;
+
+    } catch (error) {
+      ownsDrive = false;
+      $("auto-start").disabled = true;
+      $("auto-status").textContent = "서버 연결 끊김";
+    }
+  }
+
+  refreshModels().then(refreshStatus).catch(console.error);
+
+  setInterval(refreshStatus, 500);
+  setInterval(() => {
+    if (!ownsDrive) refreshModels().catch(console.error);
+  }, 5000);
+})();
