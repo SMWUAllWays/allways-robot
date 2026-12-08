@@ -4,39 +4,41 @@
 
 다른 팀원이 학습기·자율주행 실행기·점검 기록을 연결할 때는 [팀원 구현·연동 안내](TEAM_INTEGRATION.md)를 먼저 확인하세요. 현재 동작하는 기능과 연결이 필요한 기능, 데이터 형식, 정지 규칙을 구분해 적었습니다.
 
-센서 코드는 TCA9548A 네 채널 구성 모듈을 사용합니다. `robot/gi.py`는 미병합 `fix/motor-control` PR의 GI 화면·모터 조작 코드를 바탕으로 웹 프레임 전송과 브라우저 수동 입력을 연결한 사본입니다. 해당 PR 브랜치를 병합하지는 않았습니다. 사용자는 Pi에서 카메라 화면과 수동 조작을 확인했으며, 센서 및 장시간 안정성은 별도 검증이 필요합니다.
+센서 코드는 TCA9548A 네 채널 구성 모듈을 사용합니다. `robot/gi.py`는 미병합 `fix/motor-control` PR의 GI 화면·모터 조작 코드를 바탕으로 웹 프레임 전송과 브라우저 수동 입력을 연결한 사본입니다. 해당 PR 브랜치를 병합하지는 않았습니다. Pi에서 카메라·브라우저 수동 조작과 TCA9548A 네 채널 단발 측정을 확인했으며, 웹 자율주행 추론·모터 동작과 장시간 안정성은 현장 검증이 필요합니다.
 
 ## 라즈베리파이에서 실행
 
-이 PR 브랜치의 코드를 라즈베리파이에 가져오려면 Pi에서 다음과 같이 실행합니다.
+자율주행 장애물 정지 및 모터 정지 추론 진단이 포함된 PR 브랜치는 `feat/web-autonomous-obstacle-stop`입니다. 새 체크아웃은 아래처럼 받습니다.
 
 ```bash
-git clone --branch feat/robot-ops-dashboard-pr https://github.com/SMWUAllWays/allways-robot.git
+git clone --branch feat/web-autonomous-obstacle-stop https://github.com/SMWUAllWays/allways-robot.git
 cd allways-robot
 ```
 
-기존 저장소가 이미 있다면 해당 브랜치를 체크아웃합니다.
+기존 저장소에서 처음 이 브랜치로 전환할 때는 아래를 실행합니다. 이후 업데이트는 `git switch feat/web-autonomous-obstacle-stop`와 `git pull --ff-only origin feat/web-autonomous-obstacle-stop`을 사용합니다.
 
 ```bash
-git fetch origin feat/robot-ops-dashboard-pr
-git switch --track origin/feat/robot-ops-dashboard-pr
+git fetch origin
+git switch --track -c feat/web-autonomous-obstacle-stop origin/feat/web-autonomous-obstacle-stop
 ```
 
-저장소 루트에서 카메라·GPIO용 시스템 패키지를 설치하고 Python 가상환경을 준비합니다. `HEADLESS=1`은 SSH/웹 관제처럼 Pi 모니터 없이 실행할 때 필요합니다.
+저장소 루트에서 Python 가상환경을 준비합니다. 기존 `.venv`가 있다면 재생성하지 말고, 고정된 호환 버전의 I²C 라이브러리를 업데이트합니다. 새 환경에서만 시스템 패키지 설치와 가상환경 생성을 진행하세요. `HEADLESS=1`은 SSH/웹 관제처럼 Pi 모니터 없이 실행할 때 필요합니다.
 
 ```bash
-sudo apt update
 sudo apt install -y python3-venv python3-numpy python3-opencv python3-picamera2 python3-gpiozero python3-rpi.gpio
 python3 -m venv --system-site-packages .venv
-.venv/bin/python -m pip install -r requirements-pi.txt
+.venv/bin/python -m pip install --upgrade -r requirements-pi.txt
+.venv/bin/python -u -m robot.tca9548a_sensors --count 5
 sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
 ```
+
+`requirements-pi.txt`는 Pi Bullseye/Python 3.9에서 확인한 Blinka 10.4.0, BusDevice 5.2.17, PureIO 1.1.13 계열을 맞춰 설치합니다. 이전 환경에서는 Adafruit 드라이버가 가상환경 패키지와 시스템의 오래된 I²C 구현을 섞어 불러오면서 `memoryview` 오류가 날 수 있어, 기존 가상환경에도 `pip install --upgrade -r requirements-pi.txt`를 실행하세요. 전방 센서값이 40 mm 미만이거나 연결·갱신이 끊긴 상태에서는 주행하지 않습니다.
 
 이 실행 모드에서는 OpenCV 모니터 창 없이 카메라 프레임을 웹으로 보내고 브라우저 수동 조작을 받습니다. 터미널에서 `Ctrl+C`를 누르면 모터를 정지하고 카메라·GPIO 자원을 정리합니다. `NEOPIXEL.py`와 `_IMAGE/gimL.png`, `_IMAGE/gimR.png`는 기존 GI 장식 요소라 저장소에 없어도 웹 관제는 실행되며, 없으면 단순 패널과 조명 미동작 상태로 실행됩니다. 카메라·GPIO·모터 구동 라이브러리 오류는 숨기지 않고 실행 실패로 표시합니다.
 
 ## 실제 센서 연결 및 웹 화면 확인
 
-현재 배선 기준은 TCA9548A CH0 우측 VL53L0X, CH1 좌측, CH2 전방, CH3 MPU6050입니다. Pi의 I2C 설정, 전원·공통 GND, 채널별 SDA/SCL 배선과 센서 전원 사양을 먼저 확인하세요. 상세 핀 배치와 주소 점검 절차는 [TCA9548A 채널 연결 안내](../docs/tca9548a.md)에 있습니다. **사용자는 Pi에서 카메라와 브라우저 수동 조작을 확인했습니다.** Pi Bullseye의 Python 3.9 타입 표기 오류를 수정했으므로, 이 커밋을 Pi에 반영한 뒤 TCA9548A 실측 센서값을 다시 확인해야 합니다.
+현재 배선 기준은 TCA9548A CH0 우측 VL53L0X, CH1 좌측, CH2 전방, CH3 MPU6050입니다. Pi의 I2C 설정, 전원·공통 GND, 채널별 SDA/SCL 배선과 센서 전원 사양을 먼저 확인하세요. 상세 핀 배치와 주소 점검 절차는 [TCA9548A 채널 연결 안내](../docs/tca9548a.md)에 있습니다. Pi에서 네 채널 단발 읽기는 확인했으며, 반복 측정·축 보정·실제 주행은 별도 검증이 필요합니다.
 
 Pi에서 I2C를 활성화한 후 저장소 루트에서 센서 채널을 확인하고, 실제 측정값을 읽습니다.
 

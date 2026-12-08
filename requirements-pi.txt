@@ -1,4 +1,8 @@
-adafruit-blinka
+adafruit-blinka==10.4.0
 adafruit-circuitpython-vl53l0x
 adafruit-circuitpython-mpu6050
 adafruit-circuitpython-tca9548a
+adafruit-circuitpython-busdevice==5.2.17
+Adafruit-PureIO==1.1.13
+gpiod>=2.2.2,<3
+typing-extensions>=4.0,<4.6
