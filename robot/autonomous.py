@@ -194,6 +194,7 @@ LOCK = threading.RLock()
 
 STATE = {
     "active": False,
+    "diagnostic": False,
     "model_id": None,
     "speed": 35,
     "window": list(DEFAULT_WINDOW),
@@ -213,7 +214,7 @@ def status():
         return dict(STATE)
 
 
-def start(model_id, speed, owner):
+def start(model_id, speed, owner, diagnostic=False):
     global MODEL, OWNER
 
     with LOCK:
@@ -225,6 +226,8 @@ def start(model_id, speed, owner):
 
         if not isinstance(owner, str) or len(owner) < 16:
             raise ValueError("브라우저 연결을 확인하세요.")
+        if type(diagnostic) is not bool:
+            raise ValueError("진단 모드 설정이 올바르지 않습니다.")
 
         MODEL = load_model(model_id)
         OWNER = owner
@@ -232,14 +235,15 @@ def start(model_id, speed, owner):
 
         STATE.update(
             active=True,
+            diagnostic=diagnostic,
             model_id=model_id,
             speed=speed,
             prediction=None,
             heartbeat=time.monotonic(),
             window=list(window),
             hold_until=0.0,
-            reason="전방 센서 확인 중",
-            safety_status="checking"
+            reason=("AI 추론 진단 중 · 모터 출력 0 고정" if diagnostic else "전방 센서 확인 중"),
+            safety_status=("diagnostic" if diagnostic else "checking")
         )
 
         return status()
@@ -255,6 +259,7 @@ def stop(reason="주행 종료", safety_status="stopped"):
     with LOCK:
         STATE.update(
             active=False,
+            diagnostic=False,
             prediction=None,
             reason=reason,
             safety_status=safety_status
@@ -273,7 +278,8 @@ def drive(frame, sensor):
             return 0, 0
 
         now = time.monotonic()
-        if FRONT_STOP_ENABLED:
+        diagnostic = STATE["diagnostic"]
+        if FRONT_STOP_ENABLED and not diagnostic:
             reading = (sensor or {}).get("reading") or {}
             front = reading.get("front_mm")
             measured_at = reading.get("measured_at")
@@ -316,6 +322,10 @@ def drive(frame, sensor):
             image = road_image(frame, STATE["window"])
             prediction = predict_steering(MODEL, image)
             STATE["prediction"] = prediction
+            if diagnostic:
+                STATE["reason"] = "AI 추론 정상 · 조향값 확인 중 · 모터 출력 0 고정"
+                STATE["safety_status"] = "diagnostic"
+                return 0, 0
             STATE["reason"] = "자율주행 중"
             STATE["safety_status"] = "clear"
             return calculate_motor_speed(prediction, STATE["speed"])

@@ -193,7 +193,7 @@
       </section>
 
       <section class="tab-panel" id="panel-autonomy" role="tabpanel" hidden>
-        <div class="panel-title"><div><p class="eyebrow">AUTONOMOUS DRIVE</p><h2>자율주행 운행</h2><p>선택한 학습 모델로 주행하고, 전방 110mm 이내 장애물이나 센서 이상이 감지되면 정지 사유를 표시합니다.</p></div><span class="badge amber" id="autonomy-panel-badge">모델·센서 확인 필요</span></div>
+        <div class="panel-title"><div><p class="eyebrow">AUTONOMOUS DRIVE</p><h2>자율주행 운행</h2><p>실행은 전방 센서 정지를 적용합니다. AI 진단은 카메라 추론만 확인하고 모터 출력을 항상 0으로 고정합니다.</p></div><span class="badge amber" id="autonomy-panel-badge">모델·센서 확인 필요</span></div>
         <div class="autonomy-grid">
           <article class="readiness-card"><p class="eyebrow">READINESS CHECK</p><h3>자율주행 소프트웨어 준비</h3><p class="small-note">센서 실측 상태, 찾은 모델 수, GPIO 실행 연결 상태를 표시합니다. 실제 바닥 주행 전에는 바퀴를 띄워 정지 동작을 확인하세요.</p><div class="readiness-row"><i class="ready" id="ready-sensors"></i><span><b>TCA9548A 실측 센서</b><small id="ready-sensors-text">연결 상태 확인 중</small></span></div><div class="readiness-row"><i id="ready-autonomy-model"></i><span><b>AI 추론 모델</b><small id="ready-autonomy-model-text">모델 목록 확인 중</small></span></div><div class="readiness-row"><i class="ready"></i><span><b>자율주행 모터 출력</b><small>모델 출력이 GI motorRun()에 연결됨 · 실기기 확인 필요</small></span></div><div class="readiness-row"><i class="ready"></i><span><b>전방 안전 정지</b><small>110mm 이내 정지 · 센서 오류/가림도 정지</small></span></div>
 <div class="training-tools">
@@ -208,13 +208,17 @@
     자율주행 시작
   </button>
 
+  <button class="secondary-button" id="auto-diagnose" disabled>
+    AI 추론만 확인 · 모터 정지
+  </button>
+
   <button class="secondary-button" id="auto-stop">
     긴급 정지
   </button>
 </div>
 
 <p id="auto-status" class="auto-status" data-state="idle" role="status" aria-live="polite">주행 대기</p>
-<p>예측 조향값 <b id="auto-prediction">—</b></p>
+<p>최근 추론 조향값 <b id="auto-prediction">—</b></p>
 </article>
           <article class="safety-card-large"><div><p class="eyebrow">LIVE SAFETY ASSESSMENT</p><h3>현재 측정값 안전 판정</h3><p>전방 정지 기준은 기존 ar.py와 같은 110 mm입니다.</p></div><div class="assessment-list"><div><span>전방 장애물</span><b id="front-assessment">확인 대기</b><small>자율주행 정지 기준 110 mm</small></div><div><span>좌우 통로 폭</span><b id="width-assessment">확인 대기</b><small id="width-detail">기준 거리 100 mm + 좌우 측정</small></div><div><span>경사도</span><b id="slope-assessment">확인 대기</b><small>허용 경사율 기본 8%</small></div></div><p class="small-note">센서가 40 mm 미만 또는 오류값을 내면 센서 가림/설치 문제로 보고 멈춥니다. 현장 보정 전에는 판정값을 이동 허가로 사용하지 마세요.</p></article>
         </div>

@@ -825,13 +825,15 @@
     }
   }
 
-  $("auto-start").onclick = async () => {
+  async function startAutonomy(diagnostic) {
     $("auto-start").disabled = true;
+    $("auto-diagnose").disabled = true;
 
     try {
       await request("/api/autonomous/start", {
         model: $("auto-model").value,
         speed: Number($("auto-speed").value),
+        diagnostic,
         owner
       });
 
@@ -840,7 +842,10 @@
     } catch (error) {
       $("auto-status").textContent = error.message;
     }
-  };
+  }
+
+  $("auto-start").onclick = () => startAutonomy(false);
+  $("auto-diagnose").onclick = () => startAutonomy(true);
 
   $("auto-stop").onclick = async () => {
     ownsDrive = false;
@@ -872,6 +877,7 @@
         clear: "자율주행 중",
         obstacle: "전방 장애물 정지",
         clearance: "장애물 제거 확인 중",
+        diagnostic: "AI 추론 확인 중 · 모터 정지",
         sensor_error: "전방 센서 확인 필요",
         error: "추론 오류로 정지",
         stopped: "정지됨",
@@ -890,6 +896,8 @@
 
       $("auto-start").disabled =
         state.active || !$("auto-model").value;
+      $("auto-diagnose").disabled =
+        state.active || !$("auto-model").value;
 
       $("auto-model").disabled = state.active;
       $("auto-speed").disabled = state.active;
@@ -897,6 +905,7 @@
     } catch (error) {
       ownsDrive = false;
       $("auto-start").disabled = true;
+      $("auto-diagnose").disabled = true;
       $("auto-status").textContent = "서버 연결 끊김";
     }
   }

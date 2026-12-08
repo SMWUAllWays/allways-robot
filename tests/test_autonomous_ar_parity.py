@@ -92,6 +92,19 @@ def test_invalid_or_covered_front_sensor_fails_safe(trained_folder):
     assert autonomous.status()["safety_status"] == "sensor_error"
 
 
+def test_diagnostic_runs_inference_without_sensor_and_never_drives(trained_folder):
+    autonomous.start("mat8", 35, "d" * 20, diagnostic=True)
+    frame = np.zeros((480, 640, 3), np.uint8)
+
+    assert autonomous.drive(frame, {"connected": False}) == (0, 0)
+    state = autonomous.status()
+    assert state["active"] is True
+    assert state["diagnostic"] is True
+    assert state["safety_status"] == "diagnostic"
+    assert state["prediction"] is not None
+    assert "모터 출력 0 고정" in state["reason"]
+
+
 def test_obstacle_pauses_then_resumes_after_clearance(trained_folder, monkeypatch):
     autonomous.start("mat8", 35, "y" * 20)
     frame = np.zeros((480, 640, 3), np.uint8)

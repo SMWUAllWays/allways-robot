@@ -339,7 +339,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                     result = autonomous.start(
                         payload.get("model"),
                         payload.get("speed"),
-                        payload.get("owner")
+                        payload.get("owner"),
+                        diagnostic=payload.get("diagnostic", False)
                     )
             elif path == "/api/autonomous/heartbeat":
                 autonomous.heartbeat(payload.get("owner"))
