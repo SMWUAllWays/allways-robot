@@ -899,3 +899,120 @@
     if (!ownsDrive) refreshModels().catch(console.error);
   }, 5000);
 })();
+
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const svg = $("route-reco-map");
+  if (!svg) return;
+  const NS = "http://www.w3.org/2000/svg";
+  const NODE_LABEL = { S: "출발 S", G: "도착 G", X: "교차 X", LL: "LL", LR: "LR", UL: "UL", UR: "UR" };
+  let profile = "wheelchair";
+  let last = null;
+
+  async function api(path, body) {
+    const res = await fetch(path, body === undefined ? { cache: "no-store" } : {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store"
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "요청 실패");
+    return data;
+  }
+
+  const px = ([x, y]) => [30 + x * 3, 455 - y * 2.9];
+  function el(tag, attrs, text) {
+    const n = document.createElementNS(NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v));
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function curve(a, b) {             // 8자 고리처럼 살짝 휘게
+    const [x1, y1] = px(a), [x2, y2] = px(b);
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const bend = Math.abs(dx) > 20 && Math.abs(dy) > 20 ? 0.18 : 0;
+    const side = (mx < 210) ? -1 : 1;
+    const cx = mx + side * Math.abs(dy / len) * len * bend, cy = my;
+    return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
+  }
+
+  function draw(d) {
+    svg.replaceChildren();
+    const color = { pass: "#50bd87", blocked: "#e66f69", unknown: "#5d6c71" };
+    const onRoute = new Set(d.route_edges);
+    d.edges.forEach(e => {
+      const path = curve(d.nodes[e.a], d.nodes[e.b]);
+      if (onRoute.has(e.id)) svg.append(el("path", { d: path, stroke: "#6da6ec", "stroke-width": 16, fill: "none", "stroke-linecap": "round", opacity: .35 }));
+      svg.append(el("path", { d: path, stroke: color[e.status], "stroke-width": onRoute.has(e.id) ? 7 : 5, fill: "none",
+        "stroke-linecap": "round", "stroke-dasharray": e.status === "unknown" ? "6 7" : (e.source === "example" ? "14 5" : "none") }));
+      if (e.status === "blocked") {
+        const [x1, y1] = px(d.nodes[e.a]), [x2, y2] = px(d.nodes[e.b]);
+        const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+        svg.append(el("circle", { cx, cy, r: 12, fill: "#2f1d1c", stroke: "#e66f69", "stroke-width": 2 }));
+        svg.append(el("text", { x: cx, y: cy + 4.5, "text-anchor": "middle", fill: "#e66f69", "font-size": 14, "font-weight": 700 }, "✕"));
+        const short = (e.reason || "").split(" (")[0];
+        svg.append(el("text", { x: cx + (cx < 210 ? -18 : 18), y: cy + 4, "text-anchor": cx < 210 ? "end" : "start", fill: "#f0a19c", "font-size": 11 }, short));
+      }
+    });
+    Object.entries(d.nodes).forEach(([k, p]) => {
+      const [x, y] = px(p);
+      const end = k === d.start || k === d.goal;
+      svg.append(el("circle", { cx: x, cy: y, r: end ? 13 : 9, fill: end ? "#6da6ec" : "#22323a", stroke: "#dce5e4", "stroke-width": 2 }));
+      svg.append(el("text", { x, y: y + (k === "G" ? -20 : k === "S" ? 28 : 4), dx: k === "G" || k === "S" ? 0 : (x < 210 ? -18 : 18),
+        "text-anchor": k === "G" || k === "S" ? "middle" : (x < 210 ? "end" : "start"), fill: "#dce5e4", "font-size": 12, "font-weight": 600 }, NODE_LABEL[k] || k));
+    });
+  }
+
+  function render(d) {
+    last = d;
+    $("route-profiles").replaceChildren(...Object.entries(d.profiles).map(([id, p]) => {
+      const b = document.createElement("button");
+      b.className = id === profile ? "active" : "";
+      b.innerHTML = `<b></b><small></small>`;
+      b.querySelector("b").textContent = p.label;
+      b.querySelector("small").textContent = p.avoid_stairs
+        ? `폭 ${p.min_width_cm}cm↑ · 경사 ${p.max_slope_deg}°↓ · 계단 X` : "제한 없음";
+      b.onclick = () => { profile = id; update(); };
+      return b;
+    }));
+    ["route-start", "route-goal"].forEach(id => {
+      const s = $(id), keep = s.value || (id === "route-start" ? "S" : "G");
+      if (!s.options.length) s.replaceChildren(...Object.keys(d.nodes).map(k => new Option(NODE_LABEL[k] || k, k)));
+      s.value = keep;
+    });
+    const box = $("route-answer");
+    box.className = "route-answer" + (!d.route.length ? " none" : (d.unknown_on_route.length || d.example_on_route.length) ? " warn" : "");
+    box.querySelector("b").textContent = d.route.length ? d.route.join(" → ") : "추천 경로 없음";
+    box.querySelector("span").textContent = d.message + (d.length_cm ? ` · 약 ${Math.round(d.length_cm)}cm` : "");
+    $("route-edge-list").replaceChildren(...d.edges.map(e => {
+      const li = document.createElement("li");
+      li.className = e.status;
+      const name = document.createElement("span");
+      name.textContent = `${e.a}–${e.b} ${e.name}`;
+      if (e.source === "example") { const t = document.createElement("span"); t.className = "tag"; t.textContent = "예시"; name.append(t); }
+      const st = document.createElement("em");
+      st.textContent = e.status === "blocked" ? e.reason : e.status === "pass" ? "통과" : "미측정";
+      li.append(name, st);
+      return li;
+    }));
+    $("route-example-banner").hidden = !d.has_example;
+    $("route-source").textContent = d.measured ? `로봇 실측 ${d.measured}/${d.edges.length}개 길` : (d.has_example ? "예시 데이터" : "측정 대기");
+    draw(d);
+  }
+
+  async function update() {
+    try {
+      render(await api("/api/route/recommend", { profile, start: $("route-start").value || "S", goal: $("route-goal").value || "G" }));
+    } catch (err) {
+      $("route-answer").className = "route-answer none";
+      $("route-answer").querySelector("b").textContent = err.message;
+    }
+  }
+
+  $("route-start").onchange = update;
+  $("route-goal").onchange = update;
+  $("route-example").onclick = async () => { try { await api("/api/route/example", {}); update(); } catch (e) { $("route-answer").querySelector("span").textContent = e.message; } };
+  $("route-reset").onclick = async () => { try { await api("/api/route/reset", {}); } catch (e) { $("route-answer").querySelector("span").textContent = e.message; } update(); };
+  update();
+  setInterval(() => { if (!$("panel-route").hidden) update(); }, 3000);
+})();

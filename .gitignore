@@ -166,3 +166,4 @@ venv/
 # Environment variables
 .env
 .env.*
+route_survey.json

@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 from robot.detour import DetourConfig, DetourDriver, Phase
+from robot import route_survey
 
 # ar.py 와 같은 값 ------------------------------------------------------------------
 ANGLE_GAIN = 0.8                 # ar.py ANGLE_GAIN
@@ -326,6 +327,13 @@ def _drive_detour(frame, sensor, now):
     except Exception as exc:
         stop(str(exc))
         return 0, 0
+    mark = (len(NAV.trace), len(NAV.blocked))
+    if mark != STATE.get("survey_mark"):          # 길 하나를 다 달렸거나 막힘을 찾으면 경로 추천 지도에 저장
+        STATE["survey_mark"] = mark
+        try:
+            route_survey.record_from_known(NAV.known)
+        except OSError as exc:
+            print(f"[autonomous] 경로 지도 저장 실패: {exc}")
     STATE["reason"] = f"우회 주행 · {NAV.phase.value}"
     if NAV.phase in (Phase.DONE, Phase.FAILED):
         stop("목적지 도착" if NAV.phase == Phase.DONE else "갈 수 있는 길이 없음")

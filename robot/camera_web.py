@@ -1,7 +1,7 @@
 """Web dashboard, GI MJPEG stream, sensor telemetry, and guarded GI controls."""
 
 from __future__ import annotations
-from robot import dl_web, autonomous
+from robot import dl_web, autonomous, route_survey
 
 import csv
 import io
@@ -304,6 +304,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
             self._json(200, autonomous.status())
         elif path == "/api/autonomous/models":
             self._json(200, {"models": autonomous.available_models()})
+        elif path == "/api/route/survey":
+            self._json(200, route_survey.survey())
         elif path == "/api/status":
             self._json(200, _status_payload())
         elif path == "/api/inspection.json":
@@ -375,6 +377,19 @@ class _CameraHandler(BaseHTTPRequestHandler):
                     )
             elif path == "/api/training/stop":
                 result = dl_web.stop()
+            elif path == "/api/route/recommend":
+                result = route_survey.recommend(
+                    payload.get("profile") or "wheelchair",
+                    payload.get("start") or "S",
+                    payload.get("goal") or "G",
+                )
+            elif path == "/api/route/example":
+                result = route_survey.load_example()
+            elif path == "/api/route/reset":
+                with _CONTROL_LOCK:
+                    if autonomous.status()["active"]:
+                        raise ValueError("자율주행 중에는 지도를 지울 수 없습니다.")
+                result = route_survey.reset()
             elif path == "/api/control":
                 result = self._control(payload)
             elif path.startswith("/api/inspection/"):

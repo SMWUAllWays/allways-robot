@@ -66,6 +66,7 @@
 
         <button class="tab" role="tab" aria-selected="false" data-tab="autonomy"><span>04</span> 자율주행</button>
         <button class="tab" role="tab" aria-selected="false" data-tab="results"><span>05</span> 점검 결과</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="route"><span>06</span> 경로 추천</button>
       </nav>
 
       <section class="tab-panel active" id="panel-manual" role="tabpanel">
@@ -247,6 +248,32 @@
       </section>
 
       <footer class="footer"><span>ALL WAYS · ROBOT OPERATIONS</span><span>실시간 값은 GI와 TCA9548A 센서 연결 상태에 따라 표시됩니다.</span></footer>
+
+      <section class="tab-panel" id="panel-route" role="tabpanel" hidden>
+        <div class="panel-title"><div><p class="eyebrow">ACCESSIBLE ROUTE</p><h2>보행약자 맞춤 경로 추천</h2><p>로봇이 천 지도를 달리며 측정한 계단·폭·경사로, 사용자 유형마다 지나갈 수 있는 길을 찾습니다.</p></div><span class="badge muted" id="route-source">측정 대기</span></div>
+        <div class="route-example-banner" id="route-example-banner" hidden><b>예시 데이터</b><span>일부 길은 로봇 실측값이 아닌 예시 값입니다. 로봇이 그 길을 달리면 실측값으로 바뀝니다.</span></div>
+        <div class="route-reco">
+          <div class="route-controls">
+            <p class="eyebrow">WHO IS GOING</p>
+            <div class="profile-buttons" id="route-profiles"></div>
+            <div class="route-ends">
+              <label>출발 <select id="route-start"></select></label>
+              <label>도착 <select id="route-goal"></select></label>
+            </div>
+            <div class="route-answer" id="route-answer"><b>경로 계산 중</b><span></span></div>
+            <ul class="route-edge-list" id="route-edge-list"></ul>
+            <div class="route-data-actions">
+              <button class="secondary-button" id="route-example">예시 데이터 불러오기</button>
+              <button class="secondary-button" id="route-reset">측정 지도 초기화</button>
+            </div>
+            <p class="small-note">측정값은 '자율주행 → 막힌 길 우회'로 달릴 때 자동 저장됩니다. 기준값은 천 지도 축척입니다.</p>
+          </div>
+          <div class="route-map-wrap">
+            <svg id="route-reco-map" viewBox="0 -24 420 500" role="img" aria-label="천 지도 경로 추천"></svg>
+            <div class="route-legend"><span><i class="reco"></i>추천 경로</span><span><i class="pass"></i>통과 가능</span><span><i class="blocked"></i>통과 불가</span><span><i class="unknown"></i>미측정</span></div>
+          </div>
+        </div>
+      </section>
     </main>
   </body>
 </html>

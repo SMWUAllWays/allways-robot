@@ -91,9 +91,11 @@ def test_obstacle_pauses_then_resumes_when_enabled(trained_folder, monkeypatch):
     assert autonomous.drive(frame, _sensor(front=900)) != (0, 0)
 
 
-def test_web_detour_mode_records_blocked_edge_and_replans(trained_folder, monkeypatch):
-    """웹 자율주행에서 '막힌 길 우회'를 켜면 계단에서 되돌아가 다른 길로 간다."""
+def test_web_detour_mode_records_blocked_edge_and_replans(trained_folder, monkeypatch, tmp_path):
+    """웹 자율주행에서 '막힌 길 우회'를 켜면 계단에서 되돌아가 다른 길로 가고, 경로 추천 지도에 기록된다."""
     from robot.detour import Phase
+    from robot import route_survey
+    monkeypatch.setattr(route_survey, "STORE", tmp_path / "route_survey.json")
     clock = [1000.0]
     monkeypatch.setattr(autonomous.time, "monotonic", lambda: clock[0])
     autonomous.start("mat8", 35, "d" * 20, detour=True, cm_per_sec=10, deg_per_sec=90, stop_front_mm=200)
@@ -113,3 +115,6 @@ def test_web_detour_mode_records_blocked_edge_and_replans(trained_folder, monkey
     assert st["reason"] == "목적지 도착"
     assert [(b["from"], b["to"]) for b in st["nav"]["blocked"]] == [("S", "LR")]
     assert st["nav"]["trace"][:3] == ["S", "S", "LL"] and st["nav"]["trace"][-1] == "G"
+    by = {e["id"]: e for e in route_survey.survey()["edges"]}
+    assert by["LR-S"]["stairs"] is True and by["LR-S"]["source"] == "robot"
+    assert route_survey.recommend("wheelchair")["route"][:2] == ["S", "LL"]
