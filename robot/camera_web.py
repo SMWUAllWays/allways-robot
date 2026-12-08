@@ -356,7 +356,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                         raise ValueError("데이터 수집을 먼저 종료하세요.")
                     result = dl_web.start(
                         payload.get("dataset"),
-                        payload.get("epochs")
+                        payload.get("epochs"),
+                        payload.get("model_name")
                     )
             elif path == "/api/training/resume":
                 with _CONTROL_LOCK:

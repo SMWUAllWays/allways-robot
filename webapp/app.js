@@ -618,6 +618,7 @@
     try {
       await request("/api/training/start", {
         dataset: $("dl-dataset").value,
+        model_name: $("dl-model-name").value.trim(),
         epochs: Number($("dl-epochs").value)
       });
 
@@ -810,7 +811,7 @@
 
     select.replaceChildren(
       ...data.models.map(model =>
-        new Option(model.id, model.id)
+        new Option(model.name || model.id, model.id)
       )
     );
 

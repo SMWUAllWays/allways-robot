@@ -1,3 +1,4 @@
+import json
 import torch
 import torch.nn as nn
 import numpy as np
@@ -57,8 +58,20 @@ def available_models():
         path = folder / f"_{folder.name}_model_check.pt"
 
         if path.is_file():
+            metadata = {}
+            metadata_path = folder / "metadata.json"
+
+            if metadata_path.is_file():
+                try:
+                    metadata = json.loads(
+                        metadata_path.read_text(encoding="utf-8")
+                    )
+                except (OSError, ValueError):
+                    pass
+
             models.append({
                 "id": folder.name,
+                "name": metadata.get("model_name", folder.name),
                 "path": str(path)
             })
 
