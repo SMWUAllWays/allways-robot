@@ -510,3 +510,132 @@
     setInterval(refresh, 1000);
   }
 })();
+
+(() => {
+  const $ = id => document.getElementById(id);
+
+  async function request(path, payload) {
+    const response = await fetch(path, payload ? {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    } : {cache: "no-store"});
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function drawLoss(history) {
+    const canvas = $("dl-chart");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (!history.length) return;
+
+    const max = Math.max(
+      1,
+      ...history.map(x => x.train_loss),
+      ...history.map(x => x.val_loss)
+    );
+
+    function line(key, color) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      history.forEach((row, i) => {
+        const x = 30 + i * (w - 60) /
+                  Math.max(1, history.length - 1);
+        const y = h - 25 - row[key] / max * (h - 50);
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+
+      ctx.stroke();
+    }
+
+    line("train_loss", "#52bd88");
+    line("val_loss", "#ed9950");
+
+    ctx.fillStyle = "#52bd88";
+    ctx.fillText("Train Loss", 30, 15);
+
+    ctx.fillStyle = "#ed9950";
+    ctx.fillText("Valid Loss", 130, 15);
+  }
+
+  async function refreshTraining() {
+    try {
+      const s = await request("/api/training/status");
+      const select = $("dl-dataset");
+      const previous = select.value;
+
+      const options = s.datasets.map(d =>
+        new Option(`${d.id} (${d.count}장)`, d.id)
+      );
+
+      select.replaceChildren(...options);
+      if (s.datasets.some(d => d.id === previous)) {
+        select.value = previous;
+      }
+
+      $("dl-start").disabled = s.running;
+      $("dl-stop").disabled = !s.running;
+
+      $("dl-log").textContent = s.log || "학습 로그 대기 중";
+
+      const last = s.history[s.history.length - 1];
+
+      $("dl-progress").value = last
+        ? last.epoch / last.total * 100 : 0;
+
+      $("dl-status").textContent = s.running
+        ? "모델 학습 중"
+        : s.run
+          ? (s.exit_code === 0 ? "학습 완료" : "학습 종료")
+          : "학습 대기";
+
+      if (last) {
+        $("dl-status").textContent +=
+          ` · ${last.epoch}/${last.total}` +
+          ` · Train ${last.train_loss.toFixed(4)}` +
+          ` · Valid ${last.val_loss.toFixed(4)}`;
+      }
+
+      drawLoss(s.history);
+
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  }
+
+  $("dl-start").onclick = async () => {
+    try {
+      await request("/api/training/start", {
+        dataset: $("dl-dataset").value,
+        epochs: Number($("dl-epochs").value)
+      });
+
+      await refreshTraining();
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  };
+
+  $("dl-stop").onclick = async () => {
+    try {
+      await request("/api/training/stop", {});
+      await refreshTraining();
+    } catch (error) {
+      $("dl-status").textContent = error.message;
+    }
+  };
+
+  refreshTraining();
+  setInterval(refreshTraining, 2000);
+})();

@@ -1,6 +1,7 @@
 """Web dashboard, GI MJPEG stream, sensor telemetry, and guarded GI controls."""
 
 from __future__ import annotations
+from robot import dl_web
 
 import csv
 import io
@@ -298,6 +299,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 self._json(200, {"records": list(_INSPECTION["records"])})
         elif path == "/api/inspection.csv":
             self._inspection_csv()
+        elif path == "/api/training/status":
+            self._json(200, dl_web.status())
         elif path == "/api/training/results":
             self._training_results()
         elif path.startswith("/api/datasets/") and path.endswith(".zip"):
@@ -313,7 +316,19 @@ class _CameraHandler(BaseHTTPRequestHandler):
             return
         try:
             payload = self._read_json()
-            if path == "/api/control":
+            if path == "/api/training/start":
+                with _CONTROL_LOCK:
+                    if _CONTROL["armed"] or _CONTROL["driving"]:
+                        raise ValueError("수동 조작을 먼저 종료하세요.")
+                    if _dataset_payload()["active"]:
+                        raise ValueError("데이터 수집을 먼저 종료하세요.")
+                    result = dl_web.start(
+                        payload.get("dataset"),
+                        payload.get("epochs")
+                    )
+            elif path == "/api/training/stop":
+                result = dl_web.stop()
+            elif path == "/api/control":
                 result = self._control(payload)
             elif path.startswith("/api/inspection/"):
                 result = self._inspection(path.rsplit("/", 1)[-1], payload)
@@ -346,6 +361,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
         action = payload.get("action")
         with _CONTROL_LOCK:
             if action == "arm":
+                if dl_web.busy():
+                    raise ValueError("모델 학습 중에는 주행할 수 없습니다.")
                 _CONTROL.update(armed=True, driving=False, heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
             elif action in ("move", "press"):
                 if not _CONTROL["armed"]:
