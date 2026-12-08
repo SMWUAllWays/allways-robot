@@ -459,9 +459,12 @@ def main():
         from robot.camera_web import get_sensor_snapshot
 
         auto_command = autonomous.drive(
-            roadImg,
+            frame,                      # 카메라 원본: 모델의 트랙 윈도우로 ar.py 와 똑같이 자른다
             get_sensor_snapshot()
         )
+        if auto_command is not None:   # 모델이 보는 영역을 화면에 표시
+            axl, axr, ayu, ayd = autonomous.status()["window"]
+            cv.rectangle(viewWin, (80+axl, ayu), (80+axr, ayd), MAGENTA, 2)
 
         if auto_command is not None:
             mouseCtrlState = False
