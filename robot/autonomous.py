@@ -1,74 +1,95 @@
 import json
+import os
 import pickle
-import torch
-import torch.nn as nn
 import numpy as np
 import cv2 as cv
 from pathlib import Path
+
+try:
+    import torch
+    import torch.nn as nn
+except ModuleNotFoundError:
+    torch = None
+    nn = None
 
 ROOT = Path(__file__).resolve().parents[1]
 
 # ar.py 와 같은 값 ------------------------------------------------------------------
 ANGLE_GAIN = 0.8                 # ar.py ANGLE_GAIN
-# 전방 센서 커버가 센서를 가려서 항상 약 30mm 로 읽히는 동안은 꺼 둔다 (2026-12-08).
-# 커버에 센서 구멍을 낸 뒤 True 로 바꾸면 ar.py 처럼 가까우면 잠시 멈추고 치우면 다시 달린다.
-FRONT_STOP_ENABLED = False
-FRONT_MIN_VALID_MM = 40          # 이보다 가까운 값은 커버에 가려진 값으로 보고 무시
+FRONT_STOP_ENABLED = True
+FRONT_MIN_VALID_MM = 40          # 더 가까운 고정값은 센서 가림/측정 이상으로 보고 정지
 STOP_DISTANCE_MM = 110           # ar.py STOP_DISTANCE (이 거리 안이면 잠시 정지)
 RESTART_SEC = 1.0                # 장애물이 사라진 뒤 다시 출발까지 (ar.py RESTART_NUM 33 프레임 ≈ 1초)
 DEFAULT_WINDOW = (0, 639, 246, 459)   # gi.py / ar.py 기본 트랙 윈도우 (XL, XR, YU, YD)
 
-class NvidiaModel(nn.Module):
-    def __init__(self):
-        super(NvidiaModel, self).__init__()
-        # elu=Expenential Linear Unit, similar to leaky Relu
-        # skipping 1st hiddel layer (nomralization layer), as we have normalized the data
-        # Convolution Layers
-        self.layer1 = nn.Sequential(
-            nn.Conv2d(in_channels=3, out_channels=24, kernel_size=(5, 5), stride=(2, 2)),
-            nn.ELU(inplace=True),
-            nn.Conv2d(in_channels=24, out_channels=36, kernel_size=(5, 5), stride=(2, 2)),
-            nn.ELU(inplace=True),
-            nn.Conv2d(in_channels=36, out_channels=48, kernel_size=(5, 5), stride=(2, 2)),
-            nn.ELU(inplace=True),
-            nn.Conv2d(in_channels=48, out_channels=64, kernel_size=(3, 3)),
-            nn.ELU(inplace=True),
-            nn.Dropout(0.2),
-            nn.Conv2d(in_channels=64, out_channels=64, kernel_size=(3, 3)),
-            nn.ELU(inplace=True)
-        )
-        # Fully Connected Layers
-        self.layer2 = nn.Sequential(
-            # nn.Flatten(),
-            nn.Dropout(0.2),
-            nn.Linear(in_features=18 * 64, out_features=100),
-            nn.ELU(inplace=True),
-            nn.Linear(in_features=100, out_features=50),
-            nn.ELU(inplace=True),
-            nn.Linear(in_features=50, out_features=10),
-            nn.ELU(inplace=True)
-        )
-        # Output Layer
-        self.layer3 = nn.Sequential(
-            nn.Linear(in_features=10, out_features=1)
-        )
-    def forward(self, x):
-        x = self.layer1(x)
-        #x = x.view(x.shape[0], -1)
-        x = x.reshape(x.shape[0], -1)
-        x = self.layer2(x)
-        x = self.layer3(x)
-        return x
+if nn is not None:
+    class NvidiaModel(nn.Module):
+        def __init__(self):
+            super(NvidiaModel, self).__init__()
+            # elu=Expenential Linear Unit, similar to leaky Relu
+            # skipping 1st hiddel layer (nomralization layer), as we have normalized the data
+            # Convolution Layers
+            self.layer1 = nn.Sequential(
+                nn.Conv2d(in_channels=3, out_channels=24, kernel_size=(5, 5), stride=(2, 2)),
+                nn.ELU(inplace=True),
+                nn.Conv2d(in_channels=24, out_channels=36, kernel_size=(5, 5), stride=(2, 2)),
+                nn.ELU(inplace=True),
+                nn.Conv2d(in_channels=36, out_channels=48, kernel_size=(5, 5), stride=(2, 2)),
+                nn.ELU(inplace=True),
+                nn.Conv2d(in_channels=48, out_channels=64, kernel_size=(3, 3)),
+                nn.ELU(inplace=True),
+                nn.Dropout(0.2),
+                nn.Conv2d(in_channels=64, out_channels=64, kernel_size=(3, 3)),
+                nn.ELU(inplace=True)
+            )
+            self.layer2 = nn.Sequential(
+                nn.Dropout(0.2),
+                nn.Linear(in_features=18 * 64, out_features=100),
+                nn.ELU(inplace=True),
+                nn.Linear(in_features=100, out_features=50),
+                nn.ELU(inplace=True),
+                nn.Linear(in_features=50, out_features=10),
+                nn.ELU(inplace=True)
+            )
+            self.layer3 = nn.Sequential(nn.Linear(in_features=10, out_features=1))
+
+        def forward(self, x):
+            x = self.layer1(x)
+            x = x.reshape(x.shape[0], -1)
+            x = self.layer2(x)
+            return self.layer3(x)
+else:
+    class NvidiaModel:
+        """Placeholder so the camera dashboard can run without PyTorch installed."""
+        pass
+
+def _model_roots():
+    configured = os.environ.get("ALLWAYS_MODEL_ROOTS", "")
+    roots = [Path(item).expanduser() for item in configured.split(os.pathsep) if item.strip()]
+    # 기존 RealVNC ar.py 모델은 ~/aicar/<트랙>/ 에 저장됩니다.
+    roots.extend((ROOT.parent / "aicar", ROOT))
+    seen = set()
+    for root in roots:
+        resolved = root.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            yield resolved
+
 
 def _model_folders():
-    """dl.py 는 <폴더>/_<폴더>_model_check.pt 로 저장한다 (RealVNC 로 만든 폴더 포함)."""
-    seen = set()
-    for folder in [ROOT / "furi", *sorted(ROOT.glob("dlrun_*")), *sorted(p for p in ROOT.iterdir() if p.is_dir())]:
-        if folder in seen or folder.name.startswith("."):
+    """기존 aicar 모델 폴더와 대시보드 안의 dl.py 모델 폴더를 찾습니다."""
+    seen_names = set()
+    for root in _model_roots():
+        if not root.is_dir():
             continue
-        seen.add(folder)
-        if (folder / f"_{folder.name}_model_check.pt").is_file():
-            yield folder
+        folders = [root / "furi", *sorted(root.glob("dlrun_*"))]
+        folders.extend(sorted(path for path in root.iterdir() if path.is_dir()))
+        for folder in folders:
+            if folder.name.startswith(".") or folder.name in seen_names:
+                continue
+            if (folder / f"_{folder.name}_model_check.pt").is_file():
+                seen_names.add(folder.name)
+                yield folder
 
 
 def available_models():
@@ -116,6 +137,9 @@ def road_image(frame, window):
 
 
 def load_model(model_id):
+    if torch is None:
+        raise ValueError("자율주행 모델을 실행하려면 현재 Python 환경에 PyTorch가 필요합니다.")
+
     models = {
         item["id"]: item["path"]
         for item in available_models()
@@ -125,13 +149,10 @@ def load_model(model_id):
         raise ValueError("학습된 모델을 찾을 수 없습니다.")
 
     model = NvidiaModel().to("cpu")
-
-    model.load_state_dict(
-        torch.load(
-            models[model_id],
-            map_location="cpu"
-        )
-    )
+    try:
+        model.load_state_dict(torch.load(models[model_id], map_location="cpu"))
+    except Exception as exc:
+        raise ValueError(f"모델 파일을 불러오지 못했습니다: {exc}") from exc
 
     model.eval()
     return model
@@ -179,6 +200,7 @@ STATE = {
     "hold_until": 0.0,
     "prediction": None,
     "reason": "주행 대기",
+    "safety_status": "idle",
     "heartbeat": 0.0
 }
 
@@ -216,7 +238,8 @@ def start(model_id, speed, owner):
             heartbeat=time.monotonic(),
             window=list(window),
             hold_until=0.0,
-            reason="자율주행 중"
+            reason="전방 센서 확인 중",
+            safety_status="checking"
         )
 
         return status()
@@ -228,12 +251,13 @@ def heartbeat(owner):
             STATE["heartbeat"] = time.monotonic()
 
 
-def stop(reason="주행 종료"):
+def stop(reason="주행 종료", safety_status="stopped"):
     with LOCK:
         STATE.update(
             active=False,
             prediction=None,
-            reason=reason
+            reason=reason,
+            safety_status=safety_status
         )
         return status()
 
@@ -259,14 +283,33 @@ def drive(frame, sensor):
                 and 0 <= time.time() - measured_at <= 1
             )
             if not sensor_ok:
-                STATE["reason"] = "센서 값 대기 중 (일시 정지)"
+                STATE.update(
+                    prediction=None,
+                    reason="전방 센서 연결 또는 새 측정값 확인 필요 · 정지",
+                    safety_status="sensor_error",
+                )
                 return 0, 0
-            # ar.py 처럼 가까우면 잠시 멈추고, 치우면 다시 달린다 (자율주행은 끄지 않음)
-            if (isinstance(front, (int, float)) and np.isfinite(front)
-                    and FRONT_MIN_VALID_MM <= front < STOP_DISTANCE_MM):
+
+            if (isinstance(front, bool) or not isinstance(front, (int, float))
+                    or not np.isfinite(front) or front < FRONT_MIN_VALID_MM):
+                value = f"{front:.0f}mm" if isinstance(front, (int, float)) and np.isfinite(front) else "오류"
+                STATE.update(
+                    prediction=None,
+                    reason=f"전방 센서값 {value} · 가림/설치 확인 필요 · 정지",
+                    safety_status="sensor_error",
+                )
+                return 0, 0
+
+            if front < STOP_DISTANCE_MM:
                 STATE["hold_until"] = now + RESTART_SEC
             if now < STATE["hold_until"]:
-                STATE["reason"] = f"전방 장애물 {front:.0f}mm · 일시 정지"
+                if front < STOP_DISTANCE_MM:
+                    reason = f"전방 장애물 {front:.0f}mm · 정지"
+                    safety_status = "obstacle"
+                else:
+                    reason = "장애물 제거됨 · 1초 안전 대기"
+                    safety_status = "clearance"
+                STATE.update(prediction=None, reason=reason, safety_status=safety_status)
                 return 0, 0
 
         try:
@@ -274,8 +317,9 @@ def drive(frame, sensor):
             prediction = predict_steering(MODEL, image)
             STATE["prediction"] = prediction
             STATE["reason"] = "자율주행 중"
+            STATE["safety_status"] = "clear"
             return calculate_motor_speed(prediction, STATE["speed"])
 
         except Exception as exc:
-            stop(str(exc))
+            stop(f"추론 오류 · 정지: {exc}", safety_status="error")
             return 0, 0

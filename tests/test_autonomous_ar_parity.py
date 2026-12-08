@@ -55,6 +55,17 @@ def test_window_is_loaded_from_track_pickle(trained_folder):
     assert models[0]["window"] == [40, 600, 300, 440]
 
 
+def test_existing_aicar_models_are_discovered(tmp_path, monkeypatch):
+    legacy_root = tmp_path / "aicar"
+    folder = legacy_root / "furi2"
+    folder.mkdir(parents=True)
+    (folder / "_furi2_model_check.pt").write_bytes(b"checkpoint")
+    monkeypatch.setattr(autonomous, "ROOT", tmp_path / "dashboard")
+    monkeypatch.setenv("ALLWAYS_MODEL_ROOTS", str(legacy_root))
+
+    assert [model["id"] for model in autonomous.available_models()] == ["furi2"]
+
+
 def test_web_drive_matches_ar_py_exactly(trained_folder):
     autonomous.start("mat8", 35, "x" * 20)
     rng = np.random.default_rng(1)
@@ -69,22 +80,27 @@ def test_sharp_turn_can_reverse_inner_wheel_like_ar_py():
     assert autonomous.calculate_motor_speed(-80.0, 35) == (99, -29)
 
 
-def test_front_stop_is_off_while_cover_blocks_sensor(trained_folder):
-    """커버 때문에 3cm 로 읽혀도 주행은 계속된다 (FRONT_STOP_ENABLED = False)."""
-    assert autonomous.FRONT_STOP_ENABLED is False
+def test_invalid_or_covered_front_sensor_fails_safe(trained_folder):
+    """가림으로 보이는 값이나 연결 오류에서는 모터 출력을 막고 이유를 표시한다."""
+    assert autonomous.FRONT_STOP_ENABLED is True
     autonomous.start("mat8", 35, "w" * 20)
     frame = np.zeros((480, 640, 3), np.uint8)
-    assert autonomous.drive(frame, _sensor(front=30)) != (0, 0)
-    assert autonomous.drive(frame, {"connected": False}) != (0, 0)
+    assert autonomous.drive(frame, _sensor(front=30)) == (0, 0)
+    assert autonomous.status()["safety_status"] == "sensor_error"
+    assert "가림" in autonomous.status()["reason"]
+    assert autonomous.drive(frame, {"connected": False}) == (0, 0)
+    assert autonomous.status()["safety_status"] == "sensor_error"
 
 
-def test_obstacle_pauses_then_resumes_when_enabled(trained_folder, monkeypatch):
-    monkeypatch.setattr(autonomous, "FRONT_STOP_ENABLED", True)
+def test_obstacle_pauses_then_resumes_after_clearance(trained_folder, monkeypatch):
     autonomous.start("mat8", 35, "y" * 20)
     frame = np.zeros((480, 640, 3), np.uint8)
-    assert autonomous.drive(frame, _sensor(front=30)) != (0, 0)      # 커버 값(40mm 미만)은 무시
-    assert autonomous.drive(frame, _sensor(front=80)) == (0, 0)      # 진짜 장애물은 대기
+    assert autonomous.drive(frame, _sensor(front=80)) == (0, 0)
     assert autonomous.status()["active"]
+    assert autonomous.status()["safety_status"] == "obstacle"
+    assert "80mm" in autonomous.status()["reason"]
+    assert autonomous.drive(frame, _sensor(front=900)) == (0, 0)
+    assert autonomous.status()["safety_status"] == "clearance"
     t = time.monotonic()
     monkeypatch.setattr(autonomous.time, "monotonic", lambda: t + 1.5)
     autonomous.heartbeat("y" * 20)
