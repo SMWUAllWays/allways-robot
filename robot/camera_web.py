@@ -1,7 +1,7 @@
 """Web dashboard, GI MJPEG stream, sensor telemetry, and guarded GI controls."""
 
 from __future__ import annotations
-from robot import dl_web
+from robot import dl_web, autonomous
 
 import csv
 import io
@@ -40,6 +40,7 @@ _STATUS_LOCK = threading.Lock()
 _STATUS = {"connected": False, "error": "센서 연결 대기", "reading": None}
 _INSPECTION_LOCK = threading.Lock()
 _INSPECTION = {"active": False, "checkpoint": "", "started_at": None, "records": []}
+_AUTONOMY_INSPECTION = False
 _MAX_INSPECTION_RECORDS = 10000
 _DATASET_ROOT = _WEB_ROOT.parent / "data" / "training_sessions"
 _DATASET_LOCK = threading.Lock()
@@ -223,6 +224,14 @@ def _sensor_worker():
             retry_at = time.monotonic() + 5
 
 
+def get_sensor_snapshot():
+    with _STATUS_LOCK:
+        return {
+            "connected": _STATUS["connected"],
+            "reading": dict(_STATUS["reading"] or {})
+        }
+
+
 def _assess_reading(reading):
     from robot.safety import check_obstacle
     from robot.width import PassageStatus, evaluate_passage
@@ -285,6 +294,16 @@ def _status_payload():
             "inspection": inspection, "dataset": _dataset_payload()}
 
 
+def _sync_autonomy_inspection():
+    """Close the sensor report when its autonomous run has stopped or faulted."""
+    global _AUTONOMY_INSPECTION
+    if not _AUTONOMY_INSPECTION or autonomous.status().get("active"):
+        return
+    with _INSPECTION_LOCK:
+        _INSPECTION["active"] = False
+    _AUTONOMY_INSPECTION = False
+
+
 class _CameraHandler(BaseHTTPRequestHandler):
     server_version = "AllWaysOps/1.0"
 
@@ -292,6 +311,11 @@ class _CameraHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/camera/stream.mjpg":
             self._stream_frames()
+        elif path == "/api/autonomous/status":
+            _sync_autonomy_inspection()
+            self._json(200, autonomous.status())
+        elif path == "/api/autonomous/models":
+            self._json(200, {"models": autonomous.available_models()})
         elif path == "/api/status":
             self._json(200, _status_payload())
         elif path == "/api/inspection.json":
@@ -309,6 +333,7 @@ class _CameraHandler(BaseHTTPRequestHandler):
             self._serve_file(path)
 
     def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler API
+        global _AUTONOMY_INSPECTION
         path = urlsplit(self.path).path
         origin = self.headers.get("Origin")
         if origin and urlsplit(origin).netloc != self.headers.get("Host"):
@@ -316,18 +341,55 @@ class _CameraHandler(BaseHTTPRequestHandler):
             return
         try:
             payload = self._read_json()
-            if path == "/api/training/start":
+            if path == "/api/autonomous/start":
                 with _CONTROL_LOCK:
+                    if _CONTROL["armed"] or _CONTROL["driving"]:
+                        raise ValueError("수동 조작을 종료하세요.")
+                    if dl_web.busy():
+                        raise ValueError("모델 학습을 종료하세요.")
+                    if _dataset_payload()["active"]:
+                        raise ValueError("데이터 수집을 종료하세요.")
+                    with _INSPECTION_LOCK:
+                        if _INSPECTION["active"]:
+                            raise ValueError("기존 점검 기록을 먼저 종료하세요.")
+                    result = autonomous.start(
+                        payload.get("model"),
+                        payload.get("speed"),
+                        payload.get("owner"),
+                        diagnostic=payload.get("diagnostic", False)
+                    )
+                    if not payload.get("diagnostic", False):
+                        with _INSPECTION_LOCK:
+                            _INSPECTION.update(
+                                active=True,
+                                checkpoint="자율주행",
+                                started_at=time.time(),
+                                records=[],
+                            )
+                        _AUTONOMY_INSPECTION = True
+            elif path == "/api/autonomous/heartbeat":
+                autonomous.heartbeat(payload.get("owner"))
+                result = autonomous.status()
+            elif path == "/api/autonomous/stop":
+                result = autonomous.stop("사용자 정지")
+                _sync_autonomy_inspection()
+            elif path == "/api/training/start":
+                with _CONTROL_LOCK:
+                    if autonomous.status()["active"]:
+                        raise ValueError("자율주행을 먼저 종료하세요.")
                     if _CONTROL["armed"] or _CONTROL["driving"]:
                         raise ValueError("수동 조작을 먼저 종료하세요.")
                     if _dataset_payload()["active"]:
                         raise ValueError("데이터 수집을 먼저 종료하세요.")
                     result = dl_web.start(
                         payload.get("dataset"),
-                        payload.get("epochs")
+                        payload.get("epochs"),
+                        payload.get("model_name")
                     )
             elif path == "/api/training/resume":
                 with _CONTROL_LOCK:
+                    if autonomous.status()["active"]:
+                        raise ValueError("자율주행을 먼저 종료하세요.")
                     if _CONTROL["armed"] or _CONTROL["driving"]:
                         raise ValueError("수동 조작을 먼저 종료하세요.")
                     if _dataset_payload()["active"]:
@@ -371,6 +433,8 @@ class _CameraHandler(BaseHTTPRequestHandler):
         action = payload.get("action")
         with _CONTROL_LOCK:
             if action == "arm":
+                if autonomous.status()["active"]:
+                    raise ValueError("자율주행을 먼저 종료하세요.")
                 if dl_web.busy():
                     raise ValueError("모델 학습 중에는 주행할 수 없습니다.")
                 _CONTROL.update(armed=True, driving=False, heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
@@ -389,12 +453,17 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 # Only an explicit stop or the lost-heartbeat watchdog disarms the robot.
                 _CONTROL.update(heartbeat=time.monotonic(), version=_CONTROL["version"] + 1)
             elif action == "stop":
+                autonomous.stop("사용자 정지")
                 _CONTROL.update(armed=False, driving=False, heartbeat=0.0, version=_CONTROL["version"] + 1)
+                _sync_autonomy_inspection()
             else:
                 raise ValueError("지원하지 않는 조작 요청입니다.")
             return {"armed": _CONTROL["armed"], "driving": _CONTROL["driving"]}
 
     def _inspection(self, action, payload):
+        global _AUTONOMY_INSPECTION
+        if action == "start" and autonomous.status().get("active"):
+            raise ValueError("자율주행 세션은 자동으로 점검 기록을 시작합니다.")
         with _INSPECTION_LOCK:
             if action == "start":
                 _INSPECTION.update(active=True, checkpoint="출발", started_at=time.time(), records=[])
@@ -407,6 +476,7 @@ class _CameraHandler(BaseHTTPRequestHandler):
                 _INSPECTION["checkpoint"] = label.strip()
             elif action == "stop":
                 _INSPECTION["active"] = False
+                _AUTONOMY_INSPECTION = False
             else:
                 raise ValueError("지원하지 않는 점검 요청입니다.")
             return {"active": _INSPECTION["active"], "sample_count": len(_INSPECTION["records"])}

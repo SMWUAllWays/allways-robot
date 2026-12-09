@@ -37,7 +37,7 @@ def datasets():
 def busy():
     return process is not None and process.poll() is None
 
-def start(dataset, epochs):
+def start(dataset, epochs, model_name=""):
     global process, run_dir, log_path
 
     with LOCK:
@@ -50,6 +50,14 @@ def start(dataset, epochs):
         sources = datasets()
         if dataset not in sources:
             raise ValueError("데이터셋을 찾을 수 없습니다.")
+
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise ValueError("모델명을 입력하세요.")
+
+        model_name = model_name.strip()
+
+        if len(model_name) > 50:
+            raise ValueError("모델명은 50자 이내로 입력하세요.")
 
         name = "dlrun_" + uuid.uuid4().hex[:12]
         run_dir = ROOT / name
@@ -72,6 +80,18 @@ def start(dataset, epochs):
 
         if count < 30:
             raise ValueError("정상 학습 이미지가 30장 이상 필요합니다.")
+
+        metadata = {
+            "model_name": model_name,
+            "dataset": dataset,
+            "epochs": epochs,
+            "image_count": count
+        }
+
+        (run_dir / "metadata.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
 
         log_path = run_dir / "training.log"
 

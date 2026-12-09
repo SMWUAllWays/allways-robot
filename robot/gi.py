@@ -405,6 +405,7 @@ def main():
     shotPeriode = 0                    # 촬영 시간 간격
     timeMemory = cv.getTickCount()     # 시스템 부팅 시 부터 1 mS 간격으로 카운트 업됩니다.
     remote_drive_active = False
+    autonomous_was_active = False
     #----------------------------------------------------------------------------------------
     while True:             # 카메라 활성화 되어 있므면 무한 반복
 
@@ -454,7 +455,33 @@ def main():
         mR = forwardSpeed + s           # 각도 값에 의하여 오른쪽 모터의 속도(PWM)값 계산
         if mL > 100: mL = 100           # 왼쪽 모터 최대 PWM 값 100
         if mR > 100: mR = 100           # 오른쪽 모터 최대 PWM 값 100
-        if mouseCtrlState: motorRun(mL, mR)
+        from robot import autonomous
+        from robot.camera_web import get_sensor_snapshot
+
+        auto_command = autonomous.drive(
+            frame,                      # 카메라 원본: 모델의 트랙 윈도우로 ar.py 와 똑같이 자른다
+            get_sensor_snapshot()
+        )
+        if auto_command is not None:   # 모델이 보는 영역을 화면에 표시
+            axl, axr, ayu, ayd = autonomous.status()["window"]
+            cv.rectangle(viewWin, (80+axl, ayu), (80+axr, ayd), MAGENTA, 2)
+
+        if auto_command is not None:
+            mouseCtrlState = False
+            recordOn = False
+            oneShot = False
+            mL, mR = auto_command
+            motorRun(mL, mR)
+            autonomous_was_active = True
+
+        elif autonomous_was_active:
+            motorRun(0, 0)
+            mL, mR = 0, 0
+            mouseCtrlState = False
+            autonomous_was_active = False
+
+        elif mouseCtrlState:
+            motorRun(mL, mR)
         g = int(angle/3.6)              # 이미지 파일의 붙여질 각도값, 핸들이 직선 움직임으로 적절한 상수값 보정
         cv.rectangle(viewWin,(angle+80+320-10,WIN_YU),(angle+80+320+10,WIN_YD),cursorColor,2)  #
         if WIN_YU < mouseY < WIN_YD:

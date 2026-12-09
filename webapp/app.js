@@ -152,7 +152,7 @@
     $("#ready-sensors").className = demo ? "demo" : "ready";
     $("#ready-sensors-text").textContent = demo ? "오프라인 예시 데이터" : "실측 센서값 수신 중";
     $("#width-detail").textContent = `계산 폭 ${formatNumber(r.width_mm)} mm · 통행 기준 900 mm + 여유 50 mm`;
-    setAssessment($("#front-assessment"), r.front_mm == null ? "unknown" : r.front_mm <= 300 ? "blocked" : "passable");
+    setAssessment($("#front-assessment"), r.front_mm == null ? "unknown" : r.front_mm < 110 ? "blocked" : "passable");
     const widthKey = r.width_mm == null ? "unknown" : r.width_mm < 900 ? "blocked" : r.width_mm < 950 ? "caution" : "passable";
     setAssessment($("#width-assessment"), widthKey);
     const slopeKey = r.slope_percent == null ? "unknown" : Math.abs(r.slope_percent) > 8 ? "blocked" : "passable";
@@ -618,6 +618,7 @@
     try {
       await request("/api/training/start", {
         dataset: $("dl-dataset").value,
+        model_name: $("dl-model-name").value.trim(),
         epochs: Number($("dl-epochs").value)
       });
 
@@ -775,4 +776,150 @@
 
   refreshDLResult();
   setInterval(refreshDLResult, 3000);
+})();
+
+(() => {
+  const $ = id => document.getElementById(id);
+
+  const owner = Array.from(
+    crypto.getRandomValues(new Uint8Array(16)),
+    x => x.toString(16).padStart(2, "0")
+  ).join("");
+
+  let ownsDrive = false;
+
+  async function request(path, payload) {
+    const response = await fetch(path, payload ? {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    } : {cache: "no-store"});
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error);
+    }
+
+    return data;
+  }
+
+  async function refreshModels() {
+    const data = await request("/api/autonomous/models");
+    const select = $("auto-model");
+    const previous = select.value;
+
+    select.replaceChildren(...(data.models.length
+      ? data.models.map(model => new Option(model.name || model.id, model.id))
+      : [new Option("사용 가능한 학습 모델이 없습니다", "")]));
+
+    const modelIndicator = $("ready-autonomy-model");
+    const modelReadiness = $("ready-autonomy-model-text");
+    modelIndicator.className = data.models.length ? "ready" : "";
+    modelReadiness.textContent = data.models.length
+      ? `${data.models.length}개 모델: ${data.models.map(model => model.name || model.id).join(", ")}`
+      : "모델 없음 · ~/aicar/<모델폴더> 확인";
+
+    if (data.models.some(model => model.id === previous)) {
+      select.value = previous;
+    }
+  }
+
+  async function startAutonomy(diagnostic) {
+    $("auto-start").disabled = true;
+    $("auto-diagnose").disabled = true;
+
+    try {
+      await request("/api/autonomous/start", {
+        model: $("auto-model").value,
+        speed: Number($("auto-speed").value),
+        diagnostic,
+        owner
+      });
+
+      ownsDrive = true;
+
+    } catch (error) {
+      $("auto-status").textContent = error.message;
+    }
+  }
+
+  $("auto-start").onclick = () => startAutonomy(false);
+  $("auto-diagnose").onclick = () => startAutonomy(true);
+
+  $("auto-stop").onclick = async () => {
+    ownsDrive = false;
+
+    try {
+      await request("/api/autonomous/stop", {});
+    } catch (error) {
+      $("auto-status").textContent = error.message;
+    }
+  };
+
+  async function refreshStatus() {
+    try {
+      if (ownsDrive) {
+        await request("/api/autonomous/heartbeat", {owner});
+      }
+
+      const state = await request("/api/autonomous/status");
+
+      if (!state.active) ownsDrive = false;
+
+      const statusNode = $("auto-status");
+      statusNode.textContent = state.reason;
+      statusNode.dataset.state = state.safety_status || (state.active ? "clear" : "idle");
+      const badge = $("autonomy-panel-badge");
+      const statusLabels = {
+        idle: "주행 대기",
+        checking: "센서 확인 중",
+        clear: "자율주행 중",
+        obstacle: "전방 장애물 정지",
+        clearance: "장애물 제거 확인 중",
+        diagnostic: "AI 추론 확인 중 · 모터 정지",
+        sensor_error: "전방 센서 확인 필요",
+        error: "추론 오류로 정지",
+        stopped: "정지됨",
+      };
+      badge.textContent = statusLabels[statusNode.dataset.state] || state.reason;
+      badge.className = ["obstacle", "sensor_error", "error"].includes(statusNode.dataset.state)
+        ? "badge red"
+        : ["clear"].includes(statusNode.dataset.state)
+          ? "badge green"
+          : "badge amber";
+
+      $("auto-prediction").textContent =
+        Number.isFinite(state.prediction)
+          ? state.prediction.toFixed(2)
+          : "—";
+      $("auto-inference-count").textContent = Number.isInteger(state.inference_count)
+        ? state.inference_count.toLocaleString("ko-KR")
+        : "0";
+      const motorCommand = Array.isArray(state.motor_command) ? state.motor_command : [0, 0];
+      $("auto-motor-left").textContent = Number.isFinite(motorCommand[0]) ? motorCommand[0] : 0;
+      $("auto-motor-right").textContent = Number.isFinite(motorCommand[1]) ? motorCommand[1] : 0;
+
+      $("auto-start").disabled =
+        state.active || !$("auto-model").value;
+      $("auto-diagnose").disabled =
+        state.active || !$("auto-model").value;
+
+      $("auto-model").disabled = state.active;
+      $("auto-speed").disabled = state.active;
+
+    } catch (error) {
+      ownsDrive = false;
+      $("auto-start").disabled = true;
+      $("auto-diagnose").disabled = true;
+      $("auto-status").textContent = "서버 연결 끊김";
+    }
+  }
+
+  refreshModels().then(refreshStatus).catch(console.error);
+
+  setInterval(refreshStatus, 500);
+  setInterval(() => {
+    if (!ownsDrive) refreshModels().catch(console.error);
+  }, 5000);
 })();
