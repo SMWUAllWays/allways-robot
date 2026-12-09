@@ -22,6 +22,20 @@ git fetch origin
 git switch --track -c feat/web-autonomous-obstacle-stop origin/feat/web-autonomous-obstacle-stop
 ```
 
+### 이미 설치된 Pi에서 현재 PR 버전 실행
+
+실행 중인 GI를 `Ctrl+C`로 종료한 뒤 저장소를 갱신합니다. 센서 점검 명령이 끝난 뒤 GI를 한 개만 실행하세요. 같은 핫스팟의 컴퓨터에서 `http://<라즈베리파이-IP>:8080/`을 열고 `furi-track-1`, 속도 35를 선택합니다. 처음에는 바퀴를 띄운 상태에서 확인합니다.
+
+```bash
+cd ~/allways-robot-dashboard
+git switch feat/web-autonomous-obstacle-stop
+git pull --ff-only origin feat/web-autonomous-obstacle-stop
+.venv/bin/python -u -m robot.tca9548a_sensors --count 5
+sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
+```
+
+Pi IP는 `hostname -I`로 확인합니다. `furi-track-1` 체크포인트는 코드 PR에 포함되지 않으므로 각 Pi의 `/home/pi/aicar/furi-track-1/_furi-track-1_model_check.pt`에 있어야 모델 목록에 나타납니다. 현재 자동 조향은 한쪽 바퀴가 거의 멈추지 않도록 좌우 모터 명령을 각각 최소 20으로 제한합니다.
+
 저장소 루트에서 Python 가상환경을 준비합니다. 기존 `.venv`가 있다면 재생성하지 말고, 고정된 호환 버전의 I²C 라이브러리를 업데이트합니다. 새 환경에서만 시스템 패키지 설치와 가상환경 생성을 진행하세요. `HEADLESS=1`은 SSH/웹 관제처럼 Pi 모니터 없이 실행할 때 필요합니다.
 
 ```bash
@@ -32,7 +46,7 @@ python3 -m venv --system-site-packages .venv
 sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
 ```
 
-`requirements-pi.txt`는 Pi Bullseye/Python 3.9에서 확인한 Blinka 10.4.0, BusDevice 5.2.17, PureIO 1.1.13 계열을 맞춰 설치합니다. 이전 환경에서는 Adafruit 드라이버가 가상환경 패키지와 시스템의 오래된 I²C 구현을 섞어 불러오면서 `memoryview` 오류가 날 수 있어, 기존 가상환경에도 `pip install --upgrade -r requirements-pi.txt`를 실행하세요. 전방 센서값이 40 mm 미만이거나 연결·갱신이 끊긴 상태에서는 주행하지 않습니다.
+`requirements-pi.txt`는 Pi Bullseye/Python 3.9에서 확인한 Blinka 10.4.0, BusDevice 5.2.17, PureIO 1.1.13 계열을 맞춰 설치합니다. 이전 환경에서는 Adafruit 드라이버가 가상환경 패키지와 시스템의 오래된 I²C 구현을 섞어 불러오면서 `memoryview` 오류가 날 수 있어, 기존 가상환경에도 `pip install --upgrade -r requirements-pi.txt`를 실행하세요. 전방 센서값은 30~2000 mm 범위만 유효하며, 범위 밖이거나 연결·갱신이 끊긴 상태에서는 주행하지 않습니다.
 
 이 실행 모드에서는 OpenCV 모니터 창 없이 카메라 프레임을 웹으로 보내고 브라우저 수동 조작을 받습니다. 터미널에서 `Ctrl+C`를 누르면 모터를 정지하고 카메라·GPIO 자원을 정리합니다. `NEOPIXEL.py`와 `_IMAGE/gimL.png`, `_IMAGE/gimR.png`는 기존 GI 장식 요소라 저장소에 없어도 웹 관제는 실행되며, 없으면 단순 패널과 조명 미동작 상태로 실행됩니다. 카메라·GPIO·모터 구동 라이브러리 오류는 숨기지 않고 실행 실패로 표시합니다.
 
@@ -78,7 +92,7 @@ http://<라즈베리파이-IP>:8080/
 - **수동 조작:** 수동 조작을 명시적으로 활성화한 뒤 GI 화면을 눌러 움직이면 기존 GI 마우스 좌표 조향·속도 계산을 사용합니다. 포인터를 놓아도 마지막 명령을 유지하며, `즉시 정지` 또는 `수동 조작 비활성화`를 눌러야 멈춥니다. 브라우저가 숨겨지거나 heartbeat가 0.8초 넘게 끊기면 안전을 위해 GI가 정지합니다.
 - **주행 데이터 수집:** 수동 조작을 활성화한 뒤 트랙/회차 이름을 넣고 `수집 시작`을 누르면 실제 GI 주행 프레임을 최대 5세트/초로 모읍니다. 각 세트에는 원본 JPG, GI와 같은 200×66 YUV 전처리 PNG(조향각이 파일명에 포함), 조향·모터·거리·경사 라벨이 들어갑니다. `수집 종료` 후 ZIP으로 내려받으며 Pi의 `/home/pi/allways-robot-dashboard/data/training_sessions/<session_id>/`에도 남습니다. 동영상이 아니라 이미지 프레임과 라벨 묶음입니다. Pi에서 확인한 기존 `dl.py`의 이미지 파일명 패턴과 PNG 이름이 호환됩니다.
 - **AI 학습 결과:** `1차 모델.zip`에 저장된 A–E 모델 실험 결과를 `/api/training/results`가 읽어 모델별 평균 학습 곡선과 시험 MAE를 표시합니다. JSON 파일도 직접 열 수 있습니다. ZIP의 실험은 공개 시뮬레이터 도로 데이터 결과이며, 캠퍼스 데이터 학습이나 웹앱에서 새 학습을 실행하는 기능은 아닙니다.
-- **자율주행:** 자율주행 탭에서 기존 `ar.py` 형식의 모델 폴더를 고르고 시작/정지할 수 있습니다. 모델 목록은 저장소 폴더와 `/home/pi/aicar/<모델폴더>/_<모델폴더>_model_check.pt`를 검색합니다. 실시간 전방 센서가 최근 1초 이내 측정값을 주지 않거나 40 mm 미만을 읽으면 모터를 멈추고 센서 가림/연결 상태를 화면에 표시합니다. 전방값이 110 mm 미만이면 장애물 메시지와 함께 정지하고, 멀어진 뒤 1초가 지나면 다시 주행합니다. `AI 추론만 확인 · 모터 정지`는 센서 상태와 무관하게 카메라 추론을 수행하되 모터 출력을 계속 0으로 둡니다. 실행 Python 환경에 PyTorch가 있어야 합니다.
+- **자율주행:** 자율주행 탭에서 기존 `ar.py` 형식의 모델 폴더를 고르고 시작/정지할 수 있습니다. 모델 목록은 저장소 폴더와 `/home/pi/aicar/<모델폴더>/_<모델폴더>_model_check.pt`를 검색합니다. 실시간 전방 센서가 최근 1초 이내 측정값을 주지 않거나 유효 범위(30~2000 mm) 밖의 값을 내면 모터를 멈추고 센서 상태를 화면에 표시합니다. 전방값이 110 mm 미만이면 장애물 메시지와 함께 정지하고, 멀어진 뒤 1초가 지나면 다시 주행합니다. 자동 조향은 좌우 모터 명령을 각각 최소 20으로 제한합니다. `AI 추론만 확인 · 모터 정지`는 센서 상태와 무관하게 카메라 추론을 수행하되 모터 출력을 계속 0으로 둡니다. 실행 Python 환경에 PyTorch가 있어야 합니다.
 - **자율주행 상태 확인:** 누적 추론 횟수와 좌·우 모터 명령값을 화면에 표시합니다. 추론 횟수 0은 모델 추론 미완료를, 모터 명령 0은 진단·안전 정지·정지 상태를 뜻할 수 있습니다. 이는 GPIO 전기 신호를 측정한 값이 아니므로 바퀴를 띄운 실기기 확인을 대체하지 않습니다.
 - **점검 결과:** 일반 점검은 운행자가 수동 시작/종료할 수 있습니다. 웹 자율주행을 시작하면 센서 기록 세션도 자동 시작되고, 정상 종료·사용자 정지·추론 오류 정지 후 화면 상태 확인 시 기록이 닫힙니다. 센서 샘플과 지점 메모를 CSV로 내려받을 수 있습니다.
 
