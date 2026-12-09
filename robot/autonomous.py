@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # ar.py 와 같은 값 ------------------------------------------------------------------
 ANGLE_GAIN = 0.8                 # ar.py ANGLE_GAIN
+MIN_FORWARD_PWM = 20             # 자동 주행 중 안쪽 바퀴가 멈추거나 역회전하지 않게 유지
 FRONT_STOP_ENABLED = True
 FRONT_MIN_VALID_MM = 30          # distance.py의 유효 측정 하한과 동일
 STOP_DISTANCE_MM = 110           # ar.py STOP_DISTANCE (이 거리 안이면 잠시 정지)
@@ -181,10 +182,12 @@ def predict_steering(model, road_image):
 
 
 def calculate_motor_speed(prediction, speed=35):
-    """ar.py 와 같다: 안쪽 바퀴가 뒤로 돌 수 있어야 급커브를 돈다 (0 이하로 자르지 않음)."""
+    """모델 조향을 적용하되 자동 주행에서는 양쪽 바퀴를 전진 상태로 유지한다."""
     angle = int(prediction * ANGLE_GAIN)
-    left = max(-100, min(100, speed - angle))
-    right = max(-100, min(100, speed + angle))
+    max_steer = max(0, speed - MIN_FORWARD_PWM)
+    angle = max(-max_steer, min(max_steer, angle))
+    left = max(MIN_FORWARD_PWM, min(100, speed - angle))
+    right = max(MIN_FORWARD_PWM, min(100, speed + angle))
     return left, right
 
 import threading
