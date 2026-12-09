@@ -24,7 +24,7 @@ git switch --track -c feat/web-autonomous-obstacle-stop origin/feat/web-autonomo
 
 ### 이미 설치된 Pi에서 현재 PR 버전 실행
 
-실행 중인 GI를 `Ctrl+C`로 종료한 뒤 저장소를 갱신합니다. 센서 점검 명령이 끝난 뒤 GI를 한 개만 실행하세요. 같은 핫스팟의 컴퓨터에서 `http://<라즈베리파이-IP>:8080/`을 열고 `furi-track-1`, 속도 35를 선택합니다. 처음에는 바퀴를 띄운 상태에서 확인합니다.
+실행 중인 GI를 `Ctrl+C`로 종료한 뒤 저장소를 갱신합니다. 센서 점검 명령이 끝난 뒤 GI를 한 개만 실행하세요. 같은 핫스팟의 컴퓨터에서 `http://<라즈베리파이-IP>:8080/`을 열고, 현재 트랙에서 확인된 권장 모델 `furi3`과 속도 35를 선택합니다. 처음에는 바퀴를 띄운 상태에서 확인합니다.
 
 ```bash
 cd ~/allways-robot-dashboard
@@ -34,7 +34,7 @@ git pull --ff-only origin feat/web-autonomous-obstacle-stop
 sudo -E env HEADLESS=1 .venv/bin/python -u robot/gi.py
 ```
 
-Pi IP는 `hostname -I`로 확인합니다. `furi-track-1` 체크포인트는 코드 PR에 포함되지 않으므로 각 Pi의 `/home/pi/aicar/furi-track-1/_furi-track-1_model_check.pt`에 있어야 모델 목록에 나타납니다. 현재 자동 조향은 한쪽 바퀴가 거의 멈추지 않도록 좌우 모터 명령을 각각 최소 20으로 제한합니다.
+Pi IP는 `hostname -I`로 확인합니다. `furi3` 체크포인트는 코드 PR에 포함되지 않으므로 각 Pi에 `/home/pi/aicar/furi3/_furi3_model_check.pt`가 있어야 모델 목록에 나타납니다. `furi2`는 동방 등 다른 트랙에서 학습한 모델이므로 현재 트랙에는 `furi3`를 선택합니다. 현재 자동 조향은 한쪽 바퀴가 거의 멈추지 않도록 좌우 모터 명령을 각각 최소 20으로 제한합니다.
 
 저장소 루트에서 Python 가상환경을 준비합니다. 기존 `.venv`가 있다면 재생성하지 말고, 고정된 호환 버전의 I²C 라이브러리를 업데이트합니다. 새 환경에서만 시스템 패키지 설치와 가상환경 생성을 진행하세요. `HEADLESS=1`은 SSH/웹 관제처럼 Pi 모니터 없이 실행할 때 필요합니다.
 
