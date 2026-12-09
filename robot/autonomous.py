@@ -200,6 +200,8 @@ STATE = {
     "window": list(DEFAULT_WINDOW),
     "hold_until": 0.0,
     "prediction": None,
+    "inference_count": 0,
+    "motor_command": [0, 0],
     "reason": "주행 대기",
     "safety_status": "idle",
     "heartbeat": 0.0
@@ -239,6 +241,8 @@ def start(model_id, speed, owner, diagnostic=False):
             model_id=model_id,
             speed=speed,
             prediction=None,
+            inference_count=0,
+            motor_command=[0, 0],
             heartbeat=time.monotonic(),
             window=list(window),
             hold_until=0.0,
@@ -261,6 +265,7 @@ def stop(reason="주행 종료", safety_status="stopped"):
             active=False,
             diagnostic=False,
             prediction=None,
+            motor_command=[0, 0],
             reason=reason,
             safety_status=safety_status
         )
@@ -291,6 +296,7 @@ def drive(frame, sensor):
             if not sensor_ok:
                 STATE.update(
                     prediction=None,
+                    motor_command=[0, 0],
                     reason="전방 센서 연결 또는 새 측정값 확인 필요 · 정지",
                     safety_status="sensor_error",
                 )
@@ -301,6 +307,7 @@ def drive(frame, sensor):
                 value = f"{front:.0f}mm" if isinstance(front, (int, float)) and np.isfinite(front) else "오류"
                 STATE.update(
                     prediction=None,
+                    motor_command=[0, 0],
                     reason=f"전방 센서값 {value} · 가림/설치 확인 필요 · 정지",
                     safety_status="sensor_error",
                 )
@@ -315,20 +322,24 @@ def drive(frame, sensor):
                 else:
                     reason = "장애물 제거됨 · 1초 안전 대기"
                     safety_status = "clearance"
-                STATE.update(prediction=None, reason=reason, safety_status=safety_status)
+                STATE.update(prediction=None, motor_command=[0, 0], reason=reason, safety_status=safety_status)
                 return 0, 0
 
         try:
             image = road_image(frame, STATE["window"])
             prediction = predict_steering(MODEL, image)
             STATE["prediction"] = prediction
+            STATE["inference_count"] += 1
             if diagnostic:
+                STATE["motor_command"] = [0, 0]
                 STATE["reason"] = "AI 추론 정상 · 조향값 확인 중 · 모터 출력 0 고정"
                 STATE["safety_status"] = "diagnostic"
                 return 0, 0
             STATE["reason"] = "자율주행 중"
             STATE["safety_status"] = "clear"
-            return calculate_motor_speed(prediction, STATE["speed"])
+            command = calculate_motor_speed(prediction, STATE["speed"])
+            STATE["motor_command"] = list(command)
+            return command
 
         except Exception as exc:
             stop(f"추론 오류 · 정지: {exc}", safety_status="error")

@@ -893,6 +893,12 @@
         Number.isFinite(state.prediction)
           ? state.prediction.toFixed(2)
           : "—";
+      $("auto-inference-count").textContent = Number.isInteger(state.inference_count)
+        ? state.inference_count.toLocaleString("ko-KR")
+        : "0";
+      const motorCommand = Array.isArray(state.motor_command) ? state.motor_command : [0, 0];
+      $("auto-motor-left").textContent = Number.isFinite(motorCommand[0]) ? motorCommand[0] : 0;
+      $("auto-motor-right").textContent = Number.isFinite(motorCommand[1]) ? motorCommand[1] : 0;
 
       $("auto-start").disabled =
         state.active || !$("auto-model").value;

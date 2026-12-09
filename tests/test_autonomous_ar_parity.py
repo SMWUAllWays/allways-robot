@@ -73,6 +73,8 @@ def test_web_drive_matches_ar_py_exactly(trained_folder):
         frame = rng.integers(0, 256, (480, 640, 3), dtype=np.uint8)
         expected = _ar_py_motor(trained_folder, frame, (40, 600, 300, 440))
         assert autonomous.drive(frame, _sensor()) == expected
+        assert autonomous.status()["motor_command"] == list(expected)
+    assert autonomous.status()["inference_count"] == 20
 
 
 def test_sharp_turn_can_reverse_inner_wheel_like_ar_py():
@@ -102,6 +104,8 @@ def test_diagnostic_runs_inference_without_sensor_and_never_drives(trained_folde
     assert state["diagnostic"] is True
     assert state["safety_status"] == "diagnostic"
     assert state["prediction"] is not None
+    assert state["inference_count"] == 1
+    assert state["motor_command"] == [0, 0]
     assert "모터 출력 0 고정" in state["reason"]
 
 
@@ -111,6 +115,7 @@ def test_obstacle_pauses_then_resumes_after_clearance(trained_folder, monkeypatc
     assert autonomous.drive(frame, _sensor(front=80)) == (0, 0)
     assert autonomous.status()["active"]
     assert autonomous.status()["safety_status"] == "obstacle"
+    assert autonomous.status()["motor_command"] == [0, 0]
     assert "80mm" in autonomous.status()["reason"]
     assert autonomous.drive(frame, _sensor(front=900)) == (0, 0)
     assert autonomous.status()["safety_status"] == "clearance"

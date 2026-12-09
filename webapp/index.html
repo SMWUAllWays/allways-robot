@@ -219,13 +219,14 @@
 
 <p id="auto-status" class="auto-status" data-state="idle" role="status" aria-live="polite">주행 대기</p>
 <p>최근 추론 조향값 <b id="auto-prediction">—</b></p>
+<p>누적 추론 <b id="auto-inference-count">0</b>회 · 모터 명령 L <b id="auto-motor-left">0</b> / R <b id="auto-motor-right">0</b></p>
 </article>
           <article class="safety-card-large"><div><p class="eyebrow">LIVE SAFETY ASSESSMENT</p><h3>현재 측정값 안전 판정</h3><p>전방 정지 기준은 기존 ar.py와 같은 110 mm입니다.</p></div><div class="assessment-list"><div><span>전방 장애물</span><b id="front-assessment">확인 대기</b><small>자율주행 정지 기준 110 mm</small></div><div><span>좌우 통로 폭</span><b id="width-assessment">확인 대기</b><small id="width-detail">기준 거리 100 mm + 좌우 측정</small></div><div><span>경사도</span><b id="slope-assessment">확인 대기</b><small>허용 경사율 기본 8%</small></div></div><p class="small-note">센서가 40 mm 미만 또는 오류값을 내면 센서 가림/설치 문제로 보고 멈춥니다. 현장 보정 전에는 판정값을 이동 허가로 사용하지 마세요.</p></article>
         </div>
       </section>
 
       <section class="tab-panel" id="panel-results" role="tabpanel" hidden>
-        <div class="panel-title"><div><p class="eyebrow">RUN MONITORING & REPORT</p><h2>주행 모니터링 결과</h2><p>점검 기록 시작부터 종료까지 실제 거리·경사 센서값을 순서대로 저장합니다.</p></div><div class="session-actions"><span class="badge muted" id="inspection-state">기록 대기</span><button class="primary-button" id="inspection-start">점검 기록 시작</button><button class="secondary-button" id="inspection-stop" disabled>종료</button></div></div>
+        <div class="panel-title"><div><p class="eyebrow">RUN MONITORING & REPORT</p><h2>주행 모니터링 결과</h2><p>자율주행을 시작하면 센서 기록도 함께 시작되고, 정지 시점까지 결과를 남깁니다. 수동 점검은 별도로 기록할 수 있습니다.</p></div><div class="session-actions"><span class="badge muted" id="inspection-state">기록 대기</span><button class="primary-button" id="inspection-start">점검 기록 시작</button><button class="secondary-button" id="inspection-stop" disabled>종료</button></div></div>
         <div class="route-disclaimer"><b>측정 순서 경로도</b><span>지도 위치 연동 전 단계입니다. 아래 색깔 선은 위치 좌표가 아닌 센서 측정 순서를 나타냅니다. 녹색은 기본 기준 충족, 주황색은 주의, 빨간색은 기준 미달, 회색은 확인 불가입니다.</span></div>
         <div class="overall-result" id="overall-result"><b id="overall-title">측정 대기</b><span id="overall-detail">실제 센서 샘플을 기록하면 이동 판정 요약을 표시합니다.</span></div>
         <div class="checkpoint-tools"><label for="checkpoint-name">현재 위치 메모</label><input id="checkpoint-name" maxlength="80" placeholder="예: 학생회관 앞" /><button class="secondary-button" id="checkpoint-mark" disabled>지점 메모 기록</button><span>현재는 측정 순서에 수동 메모를 남깁니다.</span></div>
