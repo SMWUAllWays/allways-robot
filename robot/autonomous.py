@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # ar.py 와 같은 값 ------------------------------------------------------------------
 ANGLE_GAIN = 0.8                 # ar.py ANGLE_GAIN
 FRONT_STOP_ENABLED = True
-FRONT_MIN_VALID_MM = 40          # 더 가까운 고정값은 센서 가림/측정 이상으로 보고 정지
+FRONT_MIN_VALID_MM = 30          # distance.py의 유효 측정 하한과 동일
 STOP_DISTANCE_MM = 110           # ar.py STOP_DISTANCE (이 거리 안이면 잠시 정지)
 RESTART_SEC = 1.0                # 장애물이 사라진 뒤 다시 출발까지 (ar.py RESTART_NUM 33 프레임 ≈ 1초)
 DEFAULT_WINDOW = (0, 639, 246, 459)   # gi.py / ar.py 기본 트랙 윈도우 (XL, XR, YU, YD)
@@ -223,8 +223,8 @@ def start(model_id, speed, owner, diagnostic=False):
         if STATE["active"]:
             raise ValueError("이미 자율주행 중입니다.")
 
-        if type(speed) is not int or not 20 <= speed <= 60:
-            raise ValueError("속도는 20~60 사이로 설정하세요 (ar.py 기본 35).")
+        if type(speed) is not int or not 35 <= speed <= 60:
+            raise ValueError("속도는 35~60 사이로 설정하세요 (ar.py 기본 35).")
 
         if not isinstance(owner, str) or len(owner) < 16:
             raise ValueError("브라우저 연결을 확인하세요.")
